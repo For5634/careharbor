@@ -36,148 +36,112 @@
 
 | 层 | 技术 | 代码位置 |
 | --- | --- | --- |
-| Web 框架 | FastAPI + Uvicorn (ASGI) | `app/main.py`、`app/api/routes.py` |
-| 认证 | HTTP Basic Auth（手写依赖注入） | `app/core/security.py` |
-| ORM/数据库 | SQLAlchemy 2.0（Mapped/mapped_column 新式声明）+ PyMySQL | `app/core/database.py`、`app/models/entities.py` |
-| 短期记忆 | Redis（list + TTL + pipeline） | `app/services/memory.py` |
+| Web 框架 | FastAPI + Uvicorn (ASGI lifespan + 纯 ASGI 安全/限体中间件) | `app/main.py`、`app/api/routes.py` |
+| 认证 | HMAC-SHA256 Bearer 令牌 + `scrypt` 盐值慢哈希 + 登录 `429` 限流（开发环境可选 Basic Auth，生产强制禁用） | `app/core/security.py` |
+| ORM/数据库 | SQLAlchemy 2.0（Mapped/mapped_column）+ Alembic 版本迁移 + PyMySQL / SQLite WAL | `app/core/database.py`、`app/models/entities.py`、`alembic/` |
+| 短期记忆 | Redis（进程级连接池 + 失败熔断 + list + TTL + pipeline） | `app/services/memory.py` |
 | 配置 | pydantic-settings + `.env` + `@lru_cache` | `app/core/config.py` |
-| Agent 编排 | 三套可切换 runtime：事件驱动黑板（默认）/ LangGraph / 自研有限循环 | `app/agents/` |
-| LLM 接入 | Ollama（本地微调 GGUF）/ OpenAI-compatible / Mock，httpx 同步+异步 | `app/services/ai.py` |
-| RAG | Chroma 持久向量库 + OpenAI embedding + 手写 BM25 + 分数融合 + 本地 rerank | `app/services/knowledge.py`、`vector_store.py` |
-| 流式输出 | Server-Sent Events（`StreamingResponse`） | `app/services/chat.py` |
-| 工具协议 | MCP（FastMCP server + stdio client） | `app/mcp_tools/server.py`、`app/services/mcp_client.py` |
-| 异步任务 | 自研 DB 队列 + ThreadPoolExecutor + 令牌限流 + 死信 | `app/services/tool_queue.py` |
-| 文档处理 | pypdf（PDF 解析）、openpyxl（Excel 台账） | `knowledge.py`、`tools.py` |
-| 预警 | smtplib（SSL/TLS 双模式） | `app/services/tools.py` |
-| 测试 | unittest 标准库 + 自研 Harness 验收 | `tests/`、`app/harness/runner.py` |
-| 评测 | RAG 检索评测（Recall@K / MRR / NDCG / HitRate） | `app/rag_eval/runner.py` |
+| Agent 编排 | 三套可切换 runtime：事件驱动黑板并发扇出（默认）/ LangGraph（缓存编译图）/ 自研有限循环 | `app/agents/` |
+| LLM 接入 | Ollama（本地微调 GGUF）/ OpenAI-compatible / Mock，httpx 同步+异步连接池 + 指数退避重试 | `app/services/ai.py` |
+| RAG | Chroma 持久向量库（可配 HNSW `ef`）+ 进程级 BM25 缓存 + 自适应/主题 RRF + 精确事实拒答门禁 | `app/services/knowledge.py`、`vector_store.py`、`retrieval_confidence.py` |
+| 流式输出 | Server-Sent Events（`StreamingResponse` + 独立 DB Session 生命周期 + 滑动窗口防泄露） | `app/services/chat.py` |
+| 工具协议 | MCP（FastMCP server + stdio client + 子进程环境变量白名单 + 策略审计） | `app/mcp_tools/server.py`、`app/services/mcp_client.py` |
+| 异步任务 | Outbox 事务队列 + 双线程池背压信号量 + 行锁幂等 + 令牌限流 + 重试/死信 + 停机租约释放 | `app/services/tool_queue.py` |
+| 文档处理 | pypdf（PDF 解析）、openpyxl（Excel 台账防公式注入 + FileLock 原子读写） | `knowledge.py`、`tools.py` |
+| 预警 | smtplib（SSL/TLS 双模式，生产强制加密） | `app/services/tools.py` |
+| 测试与门禁 | pytest 单元/回归测试 + MySQL/Redis 集成测试 + Playwright 浏览器 E2E + 自研 Harness + `eval_suite --strict` | `tests/`、`app/harness/runner.py`、`app/eval_suite/` |
+| 评测 | RAG 检索消融评测（Recall@K / MRR / NDCG / HitRate）+ 30 场景 E2E 并发基准 | `app/rag_eval/runner.py`、`scripts/benchmark-e2e-live.py` |
 
 ---
 
 ## 2. 程序入口：main.py 启动流程
 
-`app/main.py` 只有 48 行，但把启动时的所有事情都安排好了：
+`app/main.py` 使用 FastAPI 标准 `lifespan` 上下文管理器与两层纯 ASGI 中间件（避免 `BaseHTTPMiddleware` 破坏流式响应和 413 错误码）：
 
 ```python
 def create_app() -> FastAPI:
-    app = FastAPI(title="CareHarbor Python", version="0.1.0")
+    settings = get_settings()
+    docs_enabled = not settings.is_production  # 生产环境隐藏 /docs, /redoc, /openapi.json
+    app = FastAPI(title="CareHarbor Python", version="0.1.0", lifespan=lifespan, ...)
 
-    @app.middleware("http")
-    async def no_cache_frontend_assets(request, call_next): ...
+    app.add_middleware(KnowledgeBodyLimit)                 # 知识库 6 MiB / 其余写接口 256 KiB，超限直接返回 413 JSON
+    app.add_middleware(SecurityAndCacheHeadersMiddleware)  # CSP / X-Frame-Options / nosniff / API no-store
 
-    @app.on_event("startup")
-    def startup() -> None:
-        create_schema()            # ① SQLAlchemy 建表（Base.metadata.create_all）
-        db = SessionLocal()
-        seed_data(db)              # ② 种子数据：内置账号 + 内置知识库
-        worker = get_tool_queue_worker(get_settings())
-        worker.start()             # ③ 启动后台工具队列 worker（守护线程）
-        app.state.tool_queue_worker = worker
+    # lifespan startup:
+    # ① create_schema()（或先执行 alembic upgrade head 做版本化迁移）
+    # ② seed_data(db)：生产启动安全门禁 + 默认账号初始化 + 内置知识库幂等同步
+    # ③ get_tool_queue_worker(settings).start()：崩溃恢复 + 启动 Outbox 后台分发线程
+    # lifespan shutdown:
+    # ④ worker.stop()（释放本进程 RUNNING 租约）+ 关闭异步/同步 HTTP 连接池与 Redis 连接池
 
-    @app.on_event("shutdown")
-    def shutdown(): ...            # ④ 优雅停机：停 worker、关线程池
-
-    app.include_router(router)     # ⑤ 注册 API 路由
-    app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")  # ⑥ 静态前端
+    app.include_router(router)
+    app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
     return app
-
-app = create_app()   # uvicorn app.main:app 加载这个模块级实例
 ```
 
 **启动流程细节：**
 
-1. **建表**：`create_schema()` 用 SQLAlchemy 的 `Base.metadata.create_all(bind=engine)` 按实体类自动建表（MySQL 或 SQLite）。没有用 Alembic 迁移，靠 `create_all` 的幂等性（存在即跳过）。
-2. **种子数据**（`app/core/bootstrap.py::seed_data`）：
-   - 若 `user_accounts` 表为空，创建 `admin/admin123`（ROLE_ADMIN）和 `student/student123`（ROLE_USER）两个账号，密码用 **SHA256 哈希** 存储（`hash_password`），校验时用 `hmac.compare_digest` 防时序攻击。
-   - 扫描 `app/knowledge/*.md`（11 个内置心理知识文档），逐个调用 `KnowledgeService.ensure_source()`：**先对比该 source 已入库分块与重新切块的结果是否一致，不一致才重新 ingest** —— 这实现了"知识库文档变了，重启自动刷新；没变，重启不重复入库"的幂等同步。
-3. **工具队列 worker**：单例 `ToolQueueWorker`，启动时先把数据库里遗留的 `RUNNING` 状态任务重置为 `PENDING`（**服务崩溃恢复**），然后起一个守护线程做轮询分发（详见第 13 节）。
-4. **中间件**：给 `/`、`.html`、`.js`、`.css` 响应加 `Cache-Control: no-store`，保证前端改版立即生效。
+1. **表结构管理**：线上/生产环境推荐使用 `alembic upgrade head` 执行版本化迁移（[`alembic/`](alembic/)）；本地开发与单元测试亦保留 `create_schema()`（`Base.metadata.create_all`）确保零配置启动。
+2. **种子数据与生产门禁**（`app/core/bootstrap.py::seed_data`）：
+   - 生产环境强制校验：禁用 Basic Auth、`AUTH_TOKEN_SECRET` ≥ 32 字符独立密钥、开启 Outbox 工具队列、配置带 TLS/SSL 加密的 SMTP、管理员与学生密码相异且 ≥ 12 位、存量用户不得残留 `admin123`/`student123`。
+   - 密码统一使用 **随机盐 `scrypt` 慢哈希** 存储（并兼容旧版 SHA256 登录后透明升级），校验时先释放空闲 DB 连接再算 `scrypt`，并用 `hmac.compare_digest` 防时序攻击。
+   - 扫描 `app/knowledge/*.md` 内置心理知识文档，逐个调用 `KnowledgeService.ensure_source()` 幂等增量入库。
+3. **工具队列 worker**：单例 `ToolQueueWorker`，启动时恢复遗留 `RUNNING` 任务，停机时主动释放本进程持有的租约并重置全局实例。
+4. **安全与缓存头中间件**：对 `/api/*` 与前端静态资产统一注入 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy` 与 `Content-Security-Policy`（`script-src 'self'`）。
 5. **路由挂载顺序**：API router 先挂，`/` 静态目录后挂 —— API 路径优先于静态文件匹配。
 
-配置读取用的是 `pydantic-settings` 的 `BaseSettings`：所有配置项都是带默认值的类字段，自动从 `.env` 和环境变量读取（大小写不敏感），`get_settings()` 用 `@lru_cache` 保证全局单例。
+配置读取使用 `pydantic-settings` 的 `BaseSettings`，所有配置项均带默认值与环境变量自动映射，`get_settings()` 用 `@lru_cache` 保证全局单例。
 
 ---
 
 ## 3. API 层：路由与认证
 
-`app/api/routes.py` 一个 `APIRouter` 定义了全部 HTTP 接口：
+`app/api/routes.py` 定义了完整的学生端、管理员端与健康探针接口：
 
-**学生端：**
+**公共与学生端：**
 
+- `GET /actuator/health`、`GET /config`、`GET /api/demo/info`（仅开发演示模式开放）
+- `POST /api/auth/login` —— 校验账号密码后签发短时 HMAC-SHA256 Bearer Token，并受 `AuthRateLimiter` 按 IP+账号滑动窗口防爆破保护（超限返回 `429` + `Retry-After`）
 - `GET /api/profile` —— 当前用户信息
-- `POST /api/chat/stream` —— SSE 流式聊天（核心，下面详讲）
-- `GET /api/agent/status` —— 返回当前 Agent 框架状态（provider、模型、`agentFramework.active`、5 个 Agent 的就绪状态、loop 类型、协作模式描述）
-- `GET /api/reports/me` —— 学生自己的后台报告
+- `POST /api/chat/stream` —— SSE 流式聊天（使用 `managed_chat_stream` 独立持有并关闭 DB Session）
+- `GET /api/agent/status` —— 学生仅返回精简模型状态；管理员返回按活跃框架动态生成的 Agent 列表、7 个 Skills 健康度与协作架构元数据
+- `GET /api/reports/me` —— 学生端最小化报告摘要（仅返回 `sessionId` 和 `createdAt`，严禁泄露风险等级与评估明细）
 
-**管理员端（全部经 `require_admin` 依赖守卫）：**
-- 报告、Excel 台账记录、预警记录、风险个案、个案备注、工具任务、死信、Agent trace、工具审计、会话回放
-- 知识库管理：`POST /api/admin/knowledge`（文本入库）、`POST /api/admin/knowledge/file`（MD/TXT/PDF 文件上传入库）、`GET status`、`POST rebuild-vector`（重建向量索引）、`POST backup`（Chroma 快照）
-
-**认证实现**（`app/core/security.py`）是纯手写的 FastAPI 依赖注入链，没有用 `fastapi.security` 工具类：
-
-```python
-def current_user(request, db) -> UserAccount:
-    username, password = _credentials(request)      # 解析 Authorization: Basic xxx
-    user = db.query(UserAccount).filter(...).first()
-    if user is None or not verify_password(password, user.password_hash):
-        raise HTTPException(401, ...)
-    return user
-
-def require_admin(user = Depends(current_user)) -> UserAccount:   # 依赖叠加
-    if "ROLE_ADMIN" not in user.roles:
-        raise HTTPException(403, "Admin role required")
-```
-
-- `_credentials` 手动 `base64.b64decode`，按第一个 `:` 切分用户名密码（允许密码含冒号）。
-- 角色存在 `roles_csv` 字段（逗号分隔），实体上用 `@property roles` 做 list ↔ csv 转换。
-- **两个依赖函数叠加**实现"必须登录"与"必须管理员"两种守卫，路由函数只用 `Annotated[UserAccount, Depends(current_user)]` 注入用户。
-- 业务级权限：`POST /api/chat/stream` 里额外判断管理员账号**禁止发起学生对话**（角色隔离，防止管理员消息污染学生数据）。
+**管理员端（全部经 `require_admin` 守卫，列表接口均支持 `limit`/`offset` 分页与状态/风险筛选）：**
+- 心理报告、Excel 台账记录及加锁原子下载（`GET /api/admin/excel/download`）、预警记录、风险个案与闭环操作（`POST /ack`、`GET/POST /notes`）、工具任务、死信列表与一键重试（`POST /retry`）、Agent Trace 回放、工具审计、只读会话档案
+- 知识库管理：`POST /api/admin/knowledge`（内置文档大小写不敏感 `409` 防覆盖）、`POST /api/admin/knowledge/file`（MD/TXT/PDF）、`GET status`、`POST rebuild-vector`、`POST backup`（向量服务不可用统一映射 `503`）
 
 ---
 
 ## 4. 核心链路总览：一次聊天请求的完整生命周期
 
-这是整个项目最核心的一条线，把所有模块串起来：
-
 ```text
-POST /api/chat/stream (Basic Auth)
+POST /api/chat/stream (Bearer Token)
  │
  ▼
-routes.chat_stream()  ── 管理员拒绝；构造 ChatService(db, settings)
+routes.chat_stream() ── 拒绝管理员角色；启动 managed_chat_stream(engine, user.id, req, settings)
  │
  ▼
-ChatService.stream_chat()  ── async generator，逐步 yield SSE 事件
+ChatService.stream_chat() ── 持有独立 Session 贯穿整个 StreamingResponse 生命周期
  │
- ├─① CareHarborAgentHarness.run(user, request)      【同步、阻塞执行完整 Agent 流程】
- │    ├─ PrivacySanitizer.sanitize(original)        # 手机号/邮箱/身份证 → [已脱敏]
- │    ├─ _resolve_session()                         # sessionId 存在则校验归属，否则新建 ChatSession
- │    ├─ create_agent_runtime(db, settings).run()   # ★ 多 Agent 编排（第 5/6/7 节）
- │    ├─ save_message(USER)                         # 原文写 MySQL + Redis 短期记忆
- │    ├─ _create_report()                           # intent≠CHAT 时写 psychological_reports
- │    └─ AgentTraceService.save_run()               # 完整 trace 落库（agent_run_traces）
+ ├─① await run_in_threadpool(harness.run, user, request)  【非阻塞卸载至线程池，不卡主事件循环】
+ │    ├─ PrivacySanitizer.sanitize(original)              # 身份证/手机/邮箱/学号 → [已脱敏]
+ │    ├─ _resolve_session() + ChatTurn(request_key)       # 幂等去重 + 避免提交孤儿会话
+ │    ├─ create_agent_runtime(db, settings, memory).run() # ★ 多 Agent 编排（首轮有界并行扇出）
+ │    ├─ save_message(USER) + _create_report()            # 事务落库 + 写入脱敏后的短期记忆
+ │    └─ AgentTraceService.save_run()                     # 压缩冗余 artifact 后落盘 agent_run_traces
  │
- ├─② yield sse("meta", {sessionId})                 # 先发会话 ID 给前端
+ ├─② yield sse("meta", {sessionId})                       # 返回会话 ID（绝不携带风险字段）
  │
- ├─③ async for token in ai.stream(response_messages)  # ★ 真正调 LLM 生成回复
- │      yield sse("token", {content})               #   每个 token 一条 SSE
+ ├─③ async for token in ai.stream(response_messages)      # ★ 异步流式生成 + 滑动窗口防泄露拦截
+ │      yield sse("token", {content})                     #   高风险直接流式吐出确定性应急指引
  │
- ├─④ save_assistant_message()                       # 拼接完整回复，写 MySQL + Redis
+ ├─④ save_assistant_message()                             # 拼接完整回复写库与 Redis（中断由 asyncio.shield 保护）
  │
- ├─⑤ await harness.dispatch_tools(tool_plan)        # 后处理（不阻塞已发出的流）
- │      ├─ tool_queue_enabled → ToolQueueService.enqueue_report()  # 写 tool_jobs 表
- │      └─ 否则 → CareHarborMcpToolClient.handle_report()          # 直接起 MCP 子进程调用
+ ├─⑤ await harness.dispatch_tools(tool_plan)              # 线程池异步入队 Outbox（或 MCP 双通道）
  │
- └─⑥ yield sse("done")                              # 结束事件
-      （任意异常 → yield sse("error") 并打日志，不断流）
+ └─⑥ yield sse("done") + finally: session.close()         # 确保任何中断/异常都归还数据库连接
 ```
-
-**几个值得注意的设计细节：**
-
-- **SSE 格式是手拼的**：`f"event: {event}\ndata: {json.dumps(...)}\n\n"`，配合 `StreamingResponse(media_type="text/event-stream")`。事件分 `meta` / `token` / `done` / `error` 四种，前端 `EventSource` 或 fetch 流按事件名分发。
-- **生成回复的 LLM 调用与 Agent 编排是分离的**：Agent runtime 产出的是 `response_messages`（一组 prompt 消息，不是最终文本），真正的模型生成在 `ai.stream()` 里做一次，这样流式 token 只走一条通道。
-- **消息持久化时机**：用户消息在 Agent 跑完后才写库（因为要等 `session` 解析出来）；助手消息在**流结束后**拼完整文本写库；两处都会同步 append 到 Redis 短期记忆。
-- **报告与工具解耦**：报告写库在流式响应**之前**（保证不丢），Excel/个案/预警通过工具队列在响应**之后**异步做 —— 学生端延迟不被后处理拖累。
-- **异常兜底**：整条链路任何异常都被捕获并转成一条 `error` SSE 事件，前端能看到失败原因而不是连接中断。
 
 ---
 
@@ -537,56 +501,49 @@ def assess(self, text, history=None):
 
 ## 16. 数据模型与配置
 
-**13 张表**（`app/models/entities.py`，SQLAlchemy 2.0 `Mapped`/`mapped_column` 新式语法）：
+**14 张表**（`app/models/entities.py`，SQLAlchemy 2.0 `Mapped`/`mapped_column` + [`alembic/`](alembic/) 版本化迁移）：
 
-- 业务主链：`user_accounts`（roles_csv 模拟角色表）→ `chat_sessions`（public_id 对外、id 对内）→ `chat_messages`
+- 业务主链：`user_accounts`（roles_csv）→ `chat_sessions`（public_id 对外、id 对内）→ `chat_turns`（request_key 幂等状态机）→ `chat_messages`
 - 知识库：`knowledge_chunks`（source + source_index 定位相邻块、embedding_json 冗余向量）
 - 风险闭环：`psychological_reports` → `risk_cases`（唯一 report_id 保证一报告一案）→ `case_notes` / `alert_records` / `excel_records`
 - 基础设施：`tool_jobs`（attempts/max_attempts/depends_on_job_id/run_after/last_error）→ `dead_letter_records`
-- 可观测：`agent_run_traces`（steps/knowledge/response/assessment 四个 JSON 列）、`tool_audit_records`
+- 可观测：`agent_run_traces`（MySQL 自动映射 `MEDIUMTEXT` 的四个 JSON 列，带 artifact 瘦身压缩）、`tool_audit_records`
 
-设计上所有的"记录类"表都冗余存人读的 message 字段，管理后台直接读表即可展示，无需 join 复杂逻辑。
+**配置**（`app/core/config.py`）：70+ 配置项全带默认值，覆盖 Agent 预算与并行超时、每 Agent 模型 profile、AI provider/重试退避、RAG 全参数、Chroma 路径与 HNSW `ef`、Redis 连接池与记忆压缩参数、SMTP、工具队列限流与工作线程数。`extra="ignore"` 容忍 `.env` 中额外字段。
 
-**配置**（`app/core/config.py`）：60+ 配置项全带默认值，覆盖 Agent 预算、每 Agent 模型 profile（11 组）、AI provider、RAG 全参数（chunk/top_k/candidate_k/融合权重/rerank 开关）、Chroma 路径与快照保留数、Redis TTL/容量/超时、记忆压缩参数、SMTP、工具队列（worker 数/批量/重试/限流）。`extra="ignore"` 容忍 .env 里多出来的键。
-
-**部署**：`Dockerfile` + `docker-compose.yml` 编排 MySQL 8.4（13306）/ Redis 7（16379）/ app（8080），应用容器连宿主机 Ollama；`docker-compose.yml` 里注入环境变量。SQLite 分支（`check_same_thread=False`）支持测试环境零 MySQL 运行。
+**部署**：多阶段非 root `Dockerfile` + `docker-compose.yml`（MySQL 8.0 绑定 `127.0.0.1:13306` / Redis 7.2 绑定 `127.0.0.1:16379` / app `8080`）+ 单容器零依赖演示入口 `run_studio.py`（`7860`）。
 
 ---
 
 ## 17. 评测与测试体系
 
-**RAG 评测**（`app/rag_eval/runner.py`）：
-- 数据集 `app/rag_eval/careharbor-rag-eval.json`：300 条 synthetic-pilot 问题，每条含 answerable / split / qrels；其中 25 条是无答案负例。
-- 相关性判定：使用 `source + sourceIndex + contentSha256` 精确绑定 chunk，0–3 级标注，未列出 chunk 一律不相关；知识分块改变时哈希校验直接失败。
-- 指标：真正的 **Recall@K**（召回相关 chunk 数/全部相关 chunk 数）、**Precision@K**、**MRR**、分级 **NDCG@K**、**MAP@K**、**HitRate**、无答案准确率和误命中率。报告同时拆分纯向量、纯 BM25、BM25 降级和最终混合链路，输出到 `target/rag-eval-report.json`。
-
-**Engineering Harness**（`app/harness/runner.py`，698 行）：六大验收链路（Risk Safety / Agent Routing / Standard Skills / RAG / API / Tool Queue），全部用 Mock AI + 临时 SQLite + 内存 Redis 替身跑通端到端，报告写 `target/harness/harness-report.json`。`InMemoryShortTermMemoryStore` 是 Redis 的接口兼容替身 —— 依赖注入做得很干净。
-
-**单元测试**（`tests/`，unittest 标准库）：覆盖黑板不可变性、artifact 不互相覆盖、registry 按 confidence 排序、coordinator claim 循环、Agent 模型隔离覆盖、记忆压缩、隐私脱敏与评估三层兜底、skill 加载校验、工具策略授权。
+- **RAG 评测**（`app/rag_eval/runner.py` + `app/eval_suite/`）：300 条合成评估 + 90/10 固定划分消融 + 真实 `bge-small` / `BGE-M3` 跨模型实验与 `bge-reranker-base` 否决复盘（详见 [`docs/BENCHMARKS.md`](BENCHMARKS.md)）。
+- **Engineering Harness**（`app/harness/runner.py`）：六大验收链路（Risk Safety / Agent Routing / Standard Skills / RAG / API / Tool Queue），全绿门禁。
+- **离线严格回归门禁**（`python -m app.eval_suite --strict`）：96 场景 × 3 运行时业务一致率 100% + 7/7 门禁 PASS。
+- **多层级自动化测试与 CI**（`.github/workflows/test.yml`）：
+  - `pytest tests app/eval_suite/tests`：单元/安全/并发/Alembic 迁移/回归全量测试；
+  - `tests/test_mysql_redis_integration.py`：在 CI `mysql:8.0` + `redis:7.2` 容器服务上实测 Alembic 迁移、`SELECT ... FOR UPDATE` 行锁、`MEDIUMTEXT` 写入与真实 Redis 短期记忆；
+  - `tests/test_playwright_e2e.py`：Playwright 真实浏览器端到端校验（登录、学生 SSE 流式与停止按钮、管理员 4 标签页与个案闭环）；
+  - `docker-build` Job：验证多阶段非 root Docker 镜像持续可构建。
 
 ---
 
 ## 18. 技术亮点清单 & 面试可讲的点
 
-1. **三套可切换的 Agent runtime + 工厂 + 能力探测降级** —— 同一业务契约（`AgentRunResult`），三种编排范式（事件驱动黑板 / LangGraph 图 / 有限循环），`find_spec` 探测依赖，HTTP 层完全无感。
-2. **Blackboard + claim-based 调度**：不可变 append-only 黑板、差缺分析自动补任务、Agent 按"能力 × 自信度"竞价认领、priority/confidence 排序、每轮/每 Agent 双预算、final acceptance 四条件门槛、critique→revise 闭环、SAFETY_OVERRIDE 熔断 —— 一套完整的多 Agent 协作协议设计，不是 LangChain 链式套壳。
-3. **手写 BM25 + 混合检索 + 本地 rerank + 邻域扩展 + 指标评测** 的完整 RAG 工程，以及"向量不可用自动降级、聊天永不中断"的多级 fallback。
-4. **DB 任务队列的完整模式**：依赖 DAG、幂等去重、双线程池隔离、令牌限流、线性退避重试、死信表、崩溃恢复、授权审计 —— 用最小依赖（无 Celery/Redis MQ）讲清楚了异步任务的所有核心概念。
-5. **LLM 输出防御性编程**：JSON 截取解析、枚举校验、confidence 钳制、风险只升不降、词典硬兜底优先于 LLM、heuristic 三层兜底。
-6. **记忆体系分层**：Redis 滑动窗口 + TTL、MySQL 冷回填、确定性压缩摘要、per-Agent 私有记忆隔离、全程脱敏。
-7. **可观测性**：agent_run_traces 全量 trace（含协作事件/任务/artifact 回放）、tool_audit、SSE token 流、/api/agent/status 自描述。
-8. **MCP 协议实践**：FastMCP server + stdio 子进程 client，同一套工具双通道复用。
-9. **垂直业务闭环**：心理支持场景把"安全"做成了一等公民 —— 脱敏、后台标签不外显、高风险硬规则、安全审查 Agent、个案流转、预警确认。
+1. **三套可切换的 Agent runtime + 工厂 + 能力探测降级** —— 同一业务契约（`AgentRunResult`），三种编排范式（事件驱动黑板 / LangGraph 图 / 有限循环），三运行时 96 场景业务一致率 100%。
+2. **Blackboard + claim-based 并发扇出调度**：不可变 append-only 黑板、同轮非 DB Agent 有界并行扇出（含单 worker 异常与超时隔离，不丢失 `SafetyAgent` 高风险信号）、差缺分析自动补任务、critique→revise 闭环、SAFETY_OVERRIDE 熔断。
+3. **混合 RAG 工程与科学否决实践**：进程级 BM25/Chroma 缓存、自适应/主题 RRF、精确事实拒答门禁、原子 DB 优先入库，以及基于量化实验否决重型交叉编码器的工程判断。
+4. **Outbox 事务队列与 MCP 治理**：依赖 DAG、行锁幂等、双线程池背压信号量、令牌限流、线性退避重试、死信重试、停机租约归还、策略审计、MCP 子进程环境变量白名单隔离。
+5. **生产级安全防线**：随机盐 `scrypt` 慢哈希、HMAC-SHA256 Bearer、登录防爆破 `429` 限流、纯 ASGI 限体 `413` 与 CSP 安全响应头、Excel 公式注入净化、生产启动门禁（禁用弱口令/明文 SMTP/Basic Auth/开放文档）。
+6. **端到端可观测与工程门禁**：压缩后的 `agent_run_traces` 协作时间线回放、Alembic 版本迁移、MySQL/Redis 实栈 CI、Playwright 浏览器 E2E 与 Docker 构建门禁。
 
 ---
 
-## 19. 诚实的短板分析（面试官会挑战的地方）
+## 19. 诚实的边界与演进方向（面试官会挑战的地方）
 
-读代码时发现的、面试前应该想好怎么回答的点：
+此前原型阶段遗留的短板（单线程无并行、BM25 每次重算、SHA256 无盐、无 Alembic、无 pytest/CI、`@app.on_event` 弃用）**均已完成修复**。当前若面向超大规模或多副本集群生产部署，仍需诚实说明以下演进边界：
 
-1. **Agent 的"自主决策"大部分是规则引擎**：`decide()` 的 confidence 是硬编码常数（0.82/0.95），意图分类主要靠关键词表，LLM 只在少数点被调用。面试官若问"你的 Agent 智能体现在哪"，要诚实回答：**架构是自治的（谁做什么由黑板状态和认领决定，不是硬编码流程图），单步决策是规则优先 + LLM 兜底** —— 并能论证在心理安全场景这是 feature 不是 bug（确定性、可审计、低延迟）。
-2. **协调器是单线程同步循环**：一轮内多个认领是顺序执行，不是真正并发的 actor；消息总线是内存 tuple 而非真实 broker。可以主动讲"当前是单进程内的黑板模拟，生产化方案是 asyncio.gather 并发执行 claim + Redis Stream 做总线"，展示你知道边界在哪。
-3. **BM25 每次全表加载重算**：`retrieve()` 每次把所有 chunk 拉进内存重算 BM25，知识库大了不可用（生产要换 Elasticsearch/倒排索引）；embedding 逐块调用未批量合并。
-4. **安全细节弱**：Basic Auth 明文传输（无 HTTPS 层讨论）、SHA256 无盐无慢哈希（应为 bcrypt/argon2）、种子账号弱密码。主动提出来反而加分。
-5. **无 Alembic 迁移、无 pytest、无 CI、无并发测试**；`@app.on_event` 已被 FastAPI 弃用（应换 lifespan）。
-6. **LangGraph runtime 与事件驱动 runtime 的能力不对等**：LangGraph 版还是老的 6-agent 固定优先级路由，没有 critique-revise 和黑板 —— 如果面试官问"为什么默认不用 LangGraph"，答案应是：固定图无法表达"按需差缺派生任务"的动态协作，LangGraph 的 StateGraph 条件边在动态任务图面前表达力不足（这正是很多团队从图编排走向 planner/黑板的原因）。
+1. **规则优先 + LLM 兜底的权衡**：`decide()` 置信度与高风险快速通道以确定性规则为主、LLM 辅助。在校园心理安全场景这是有意取舍（可审计、低延迟、零漏报），但复杂隐喻/反讽表达仍依赖真实强模型语义判断，建议结合真实 LLM 跑 `scripts/benchmark-e2e-live.py` 持续回归。
+2. **多副本水平扩展状态共享**：当前登录限流（`AuthRateLimiter`）、RAG 进程缓存和本地 Excel `FileLock` 为单机进程级状态；多实例部署需下沉至 Redis 分布式限流、Pub/Sub 缓存失效广播以及共享对象存储/独立 Chroma 服务。
+3. **账号生命周期与标准监控**：目前聚焦教学演示与单校试点场景，尚未内置完整的管理员增删改账号/密码重置/Token 主动吊销以及 Prometheus `/metrics` 指标导出，属于清晰的下一阶段生产演进路线。
+4. **LangGraph 与事件驱动 runtime 定位差异**：LangGraph 适合展示确定性状态图编排，事件驱动黑板适合表达“按需差缺派生 + 并发认领 + 修订闭环”的动态协作，两者通过 `AgentRunResult` 契约和 96 场景一致率门禁保持对齐。

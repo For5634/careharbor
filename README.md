@@ -161,42 +161,56 @@ docker compose up -d --build
 
 | 变量名 | 默认值 | 说明 |
 | --- | --- | --- |
-| `APP_ENVIRONMENT` | `development` | 运行环境；设为 `production` 时强制拒绝弱口令、禁用 Basic Auth 并强制关闭 `/api/demo/info` |
+| `APP_ENVIRONMENT` | `development` | 运行环境；设为 `production` 时强制拒绝弱口令、禁用 Basic Auth、强制 SMTP TLS/SSL、隐藏 Swagger 文档并关闭 `/api/demo/info` |
 | `DEMO_QUICK_LOGIN` | `false` | 是否开启登录页一键体验按钮（生产环境强制禁用） |
 | `AGENT_FRAMEWORK` | `event_driven_multi_agent` | 编排运行时：`event_driven_multi_agent` / `langgraph` / `custom` |
 | `AGENT_PARALLEL_CLAIMS_ENABLED` | `true` | 是否开启同轮独立非 DB Agent 并行扇出（`UnderstandingAgent` + `SafetyAgent`） |
+| `AGENT_PARALLEL_WORKER_TIMEOUT_SECONDS` | `65` | 并行认领组单 Worker 超时上限（秒），超时或异常安全释放任务且保留已成功的高风险信号 |
 | `AI_PROVIDER` | `ollama` | 模型提供方：`ollama` / `openai` / `mock` |
-| `AI_MAX_RETRIES` | `2` | OpenAI 兼容接口针对 `429/5xx` 与网络超时的指数退避最大重试次数 |
-| `DATABASE_URL` | `mysql+pymysql://...` | 关系数据库地址（支持 MySQL 与 SQLite） |
-| `REDIS_URL` | `redis://127.0.0.1:6379/0` | 短期记忆与 Agent 私有记忆存储（不可达时自动回退关系库） |
+| `AI_MAX_RETRIES` | `2` | OpenAI / Ollama 针对 `429/5xx` 与网络超时的指数退避最大重试次数 |
+| `DATABASE_URL` | `mysql+pymysql://...` | 关系数据库地址（支持 MySQL 8 与 SQLite WAL，生产建议使用 Alembic 迁移） |
+| `MYSQL_PASSWORD` / `REDIS_PASSWORD` | `careharbor` / 空 | Docker Compose 数据库与 Redis 密码参数（宿主机端口仅绑定 `127.0.0.1`） |
+| `REDIS_URL` | `redis://127.0.0.1:6379/0` | 短期记忆与 Agent 私有记忆存储（进程级连接池 + 失败熔断，不可达时自动回退关系库） |
 | `KNOWLEDGE_VECTOR_ENABLED` | `true` | 是否启用 Chroma 稠密向量检索；关闭或不可用时自动降级 BM25 + 主题重排 |
-| `KNOWLEDGE_VECTOR_REQUIRED` | `false` | 生产严格模式下设为 `true` 禁止静默降级 |
+| `KNOWLEDGE_VECTOR_REQUIRED` | `false` | 生产严格模式下设为 `true` 禁止静默降级（接口映射 `503`） |
 | `KNOWLEDGE_CONFIDENCE_ENABLED` | `false` | 是否开启基于校准文件的概率拒答门禁（需匹配当前语料与 Embedding 指纹） |
-| `CHROMA_SEARCH_EF` | `None` | 可选 HNSW 搜索参数（如 `100` 以换取 100% 近邻重合率） |
+| `CHROMA_SEARCH_EF` | `100`（`.env.example`） | HNSW 搜索参数（`ef=100` 可获 100% 近邻重合率） |
 | `TOOL_QUEUE_ENABLED` | `true` | 是否启用持久化 Outbox 工具队列 |
-| `ALERT_EMAIL_DELIVERY_MODE` | `log` | 高风险预警投递模式：`log`（演练记录）或 `smtp`（真实邮件） |
+| `ALERT_EMAIL_DELIVERY_MODE` | `log` | 高风险预警投递模式：`log`（演练记录）或 `smtp`（真实邮件，生产强制 TLS/SSL） |
 
 ---
 
-## 测试、自检与基准评测命令
+## 数据库迁移、测试与基准评测命令
 
 ```bash
-# 1. 全量单元测试与评测套件单测
-python -m pytest tests app/eval_suite/tests -v
+# 1. Alembic 数据库版本迁移（支持 SQLite 与 MySQL 8，含 agent_run_traces MEDIUMTEXT）
+alembic upgrade head
 
-# 2. 6 大工程自检 Harness（Risk / Routing / Skills / RAG / API / Tool Queue）
+# 2. 全量单元测试、Alembic 零漂移测试与评测套件单测（174+ 用例）
+python -m pytest tests app/eval_suite/tests -v --ignore=tests/test_playwright_e2e.py
+
+# 3. 真实浏览器端到端 UI 测试（Playwright Chromium：登录/SSE/停止生成/RBAC/管理员 4 标签页）
+CAREHARBOR_E2E_REQUIRED=1 python -m pytest tests/test_playwright_e2e.py -v
+
+# 4. 真实 MySQL 8 + Redis 7 集成测试（CI services 自动运行，本地需先启动 MySQL/Redis）
+CAREHARBOR_INTEGRATION_TESTS=1 python -m pytest tests/test_mysql_redis_integration.py -v
+
+# 5. 6 大工程自检 Harness（Risk / Routing / Skills / RAG / API / Tool Queue）
 python -m app.harness.runner
 
-# 3. 96 场景 × 3 运行时 + RAG 固定划分严格门禁（7/7 PASS）
+# 6. 96 场景 × 3 运行时 + RAG 固定划分严格门禁（7/7 PASS）
 python -m app.eval_suite --strict
 
-# 4. 字节码完整性检查
-python -m compileall app tests
+# 7. Python 字节码与前端 JS 语法检查
+python -m compileall -q app alembic tests run_studio.py scripts
+node --check app/static/app.js app/static/student.js app/static/admin.js
 
-# 5. 30 场景端到端串行 vs 同轮并发基准评测（支持 mock / openai / ollama）
+# 8. 30 场景端到端串行 vs 同轮并发基准评测（支持 mock / openai / ollama）
 python scripts/benchmark-e2e-live.py \
   --provider mock --compare-parallel --simulated-llm-delay-ms 120 --output target/benchmark_e2e
 ```
+
+> **CI 质量门禁（[`.github/workflows/test.yml`](.github/workflows/test.yml)）**：每次推送至 `main` 或发起 PR 自动并行执行 4 项独立 Job——`python`（单元/Alembic/JS 语法/Harness/Eval 严格门禁）、`mysql-redis-integration`（MySQL 8.0 + Redis 7.2 实栈迁移与并发锁测试）、`playwright-e2e`（无头 Chromium 全链路交互测试）与 `docker-build`（多阶段非 root 镜像构建与容器探活校验）。
 
 ---
 

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     agent_max_claims_per_agent: int = 3
     agent_final_acceptance_min_confidence: float = 0.6
     agent_parallel_claims_enabled: bool = True
+    agent_parallel_worker_timeout_seconds: float = 65.0
     agent_model_default_provider: str = ""
     agent_model_default_model: str = ""
     agent_model_coordinator_provider: str = ""

@@ -30,6 +30,8 @@ RUN apt-get update \
 
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=careharbor:careharbor app ./app
+COPY --chown=careharbor:careharbor alembic.ini ./alembic.ini
+COPY --chown=careharbor:careharbor alembic ./alembic
 COPY --chown=careharbor:careharbor skills ./skills
 COPY --chown=careharbor:careharbor run_studio.py ./run_studio.py
 COPY --chown=careharbor:careharbor models/careharbor-qwen2.5-7b-ft/Modelfile ./models/careharbor-qwen2.5-7b-ft/Modelfile

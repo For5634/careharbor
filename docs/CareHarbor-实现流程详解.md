@@ -15,6 +15,8 @@ _面向接手项目、调试项目、二次开发项目的人：从启动到一�
 5. 最后读 [隐藏 bug 和修复记录](#隐藏-bug-和修复记录)、[二次开发入口](#二次开发入口)
 
 > **核心心法：**这个项目不是“一个简单聊天框”。它是一个 `FastAPI + 多 Agent + RAG + 风险报告 + 后台闭环` 的校园心理支持系统。学生端只看到温和回复，后台会沉淀报告、风险个案、Excel 台账和告警记录。
+>
+> **架构同步说明**：当前主分支已完成多轮生产级加固——认证升级为 **HMAC-SHA256 Bearer 令牌 + `scrypt` 盐值慢哈希 + 登录 `429` 限流**（生产环境强制禁用 Basic Auth）；流式接口改为 **`managed_chat_stream` 独立会话 + 线程池非阻塞卸载 + 同轮非 DB Agent 并发扇出**；表结构新增 **Alembic 版本化迁移**（`alembic upgrade head`）；容器升级为 **多阶段非 root 构建** 且 MySQL/Redis 仅绑定宿主机回环地址。
 
 ---
 
@@ -22,14 +24,14 @@ _面向接手项目、调试项目、二次开发项目的人：从启动到一�
 
 CareHarbor Python 是一个校园心理支持聊天系统：
 
-- 学生通过网页聊天
-- 后端用 Basic Auth 区分学生和管理员
-- 聊天请求进入多 Agent 工作流
+- 学生通过网页聊天（支持 SSE 流式输出与主动停止生成）
+- 后端用 HMAC Bearer 令牌 + RBAC 严格隔离学生和管理员（开发环境可兼容 Basic Auth，生产强制禁用）
+- 聊天请求经线程池非阻塞进入多 Agent 工作流（默认 `event_driven_multi_agent`，首轮有界并行扇出）
 - 普通问题走陪伴/通用问答
-- 心理咨询问题走 RAG、风险评估、支持性回复
-- 中高风险问题生成后台心理报告
-- 高风险问题进入 Excel 台账、个案、告警闭环
-- 管理员后台查看报告、个案、会话、知识库和工具任务
+- 心理咨询问题走混合 RAG（Chroma + 进程级 BM25 缓存 + 主题重排 + 拒答门禁）、风险评估、支持性回复
+- 中高风险问题生成后台心理报告（学生端不可见）
+- 高风险问题进入 Outbox 事务队列：Excel 台账（防公式注入 + 文件锁）、个案闭环、限流告警
+- 管理员后台 4 标签页查看报告、个案跟进、Trace 时间线回放、工具队列/死信重试与知识库状态
 
 系统的核心不是“模型回答一句话”，而是“把一次学生表达拆成可追踪、可审计、可闭环的心理支持流程”。
 
@@ -41,11 +43,11 @@ CareHarbor Python 是一个校园心理支持聊天系统：
 
 | 层级 | 主要目录/文件 | 职责 |
 | --- | --- | --- |
-| 前端层 | `app/static/*.html`, `app/static/*.js`, `app/static/styles.css` | 登录页、学生聊天页、管理员后台页 |
-| API 层 | `app/main.py`, `app/api/routes.py`, `app/core/security.py` | FastAPI 应用、路由、Basic Auth、静态文件托管 |
-| 编排层 | `app/services/chat.py`, `app/agents/harness.py`, `app/agents/*runtime.py` | SSE 流式输出、会话编排、多 Agent 调度 |
-| 能力层 | `app/services/ai.py`, `knowledge.py`, `assessment.py`, `memory.py`, `skills.py` | LLM 调用、RAG、风险评估、短期记忆、标准 Skill |
-| 持久化/闭环层 | `app/models/entities.py`, `tool_queue.py`, `tools.py`, `report.py` | MySQL 表、Redis 记忆、工具队列、Excel、个案、告警、后台查询 |
+| 前端层 | `app/static/*.html`, `app/static/*.js`, `app/static/styles.css` | 登录页、学生聊天页（SSE+停止生成）、管理员 4 标签页可观测后台 |
+| API 层 | `app/main.py`, `app/api/routes.py`, `app/core/security.py` | FastAPI lifespan、纯 ASGI 安全/限体中间件、Bearer/RBAC 认证与限流、静态文件托管 |
+| 编排层 | `app/services/chat.py`, `app/agents/harness.py`, `app/agents/*runtime.py` | 独立 Session SSE 流式输出、幂等事务编排、多 Agent 并发调度 |
+| 能力层 | `app/services/ai.py`, `knowledge.py`, `assessment.py`, `memory.py`, `skills.py` | 连接池 LLM 调用、混合 RAG、风险评估、Redis 池化短期记忆、标准 Skill |
+| 持久化/闭环层 | `app/models/entities.py`, `alembic/`, `tool_queue.py`, `tools.py`, `report.py` | MySQL/SQLite 表与 Alembic 迁移、Redis 记忆、Outbox 工具队列、Excel、个案、告警、MCP 审计 |
 
 ```mermaid
 flowchart TB
@@ -223,24 +225,14 @@ sequenceDiagram
 
 关键流程：
 
-1. 创建 `FastAPI(title="CareHarbor Python", version="0.1.0")`
-2. 注册一个中间件，给 HTML/JS/CSS 加 `Cache-Control: no-store`
-3. startup 时执行：
-   - `create_schema()`
-   - `seed_data(db)`
-   - `get_tool_queue_worker(settings).start()`
-4. include API 路由：
-   - `app.include_router(router)`
-5. 托管静态前端：
-   - `app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")`
-
-也就是说，应用一启动就会：
-
-- 自动建表
-- 自动创建默认账号
-- 自动把 `app/knowledge/*.md` 内置知识库同步入库
-- 自动启动工具队列后台线程
-- 同时提供 API 和前端网页
+1. 创建 `FastAPI(title="CareHarbor Python", version="0.1.0", lifespan=lifespan)`（生产环境自动关闭 `/docs`、`/redoc`、`/openapi.json`）
+2. 注册两层纯 ASGI 中间件：`KnowledgeBodyLimit`（知识库 6 MiB / 其余写接口 256 KiB，超限直接返回 `413` JSON）与 `SecurityAndCacheHeadersMiddleware`（CSP、防点击劫持、防 MIME 嗅探、`/api/*` 与前端资产 `no-store`）
+3. `lifespan` startup 阶段执行：
+   - 生产推荐先运行 `alembic upgrade head` 执行版本化迁移；应用启动时亦调用 `create_schema()` 保障零配置本地初始化
+   - `seed_data(db)`（生产环境强口令 / TLS SMTP / 禁用 Basic Auth 门禁 + 种子账号与内置知识库幂等入库）
+   - `get_tool_queue_worker(settings).start()`（崩溃恢复 + 启动 Outbox 后台分发线程）
+4. `lifespan` shutdown 阶段优雅停机：释放本进程持有的 `RUNNING` 任务租约，并关闭异步/同步 HTTP 与 Redis 连接池
+5. 挂载 API 路由 `app.include_router(router)` 与静态前端 `app.mount("/", StaticFiles(...))`
 
 ---
 
