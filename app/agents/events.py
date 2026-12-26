@@ -152,8 +152,15 @@ class CollaborationBlackboard:
             )
         )
 
-    def add_artifact(self, artifact: AgentArtifact) -> "CollaborationBlackboard":
+    def add_artifact(
+        self,
+        artifact: AgentArtifact,
+        metadata: dict[str, Any] | None = None,
+    ) -> "CollaborationBlackboard":
         event_type = AgentEventType.CRITIQUE_PUBLISHED if artifact.kind == "critique" else AgentEventType.ARTIFACT_PUBLISHED
+        event_meta: dict[str, Any] = {"confidence": artifact.confidence}
+        if metadata:
+            event_meta.update(metadata)
         return replace(self, artifacts=(*self.artifacts, artifact)).append_event(
             AgentEvent(
                 type=event_type,
@@ -161,16 +168,29 @@ class CollaborationBlackboard:
                 task_id=artifact.task_id,
                 artifact_id=artifact.id,
                 message=artifact.kind,
-                metadata={"confidence": artifact.confidence},
+                metadata=event_meta,
             )
         )
 
-    def apply_turn_result(self, task: AgentTask, agent_name: str, result: AgentTurnResult) -> "CollaborationBlackboard":
+    def apply_turn_result(
+        self,
+        task: AgentTask,
+        agent_name: str,
+        result: AgentTurnResult,
+        *,
+        duration_ms: float | None = None,
+        parallel: bool = False,
+    ) -> "CollaborationBlackboard":
         board = self
+        timing_meta: dict[str, Any] = {}
+        if duration_ms is not None:
+            timing_meta["durationMs"] = round(float(duration_ms), 2)
+        if parallel:
+            timing_meta["parallel"] = True
         for message in result.messages:
             board = board.send_message(message)
         for artifact in result.artifacts:
-            board = board.add_artifact(artifact)
+            board = board.add_artifact(artifact, metadata=timing_meta or None)
         for follow_up in result.tasks:
             if follow_up.id not in board.tasks:
                 board = board.add_task(follow_up).append_event(
@@ -183,7 +203,13 @@ class CollaborationBlackboard:
                 )
         if result.close_task:
             board = board.update_task(task.close()).append_event(
-                AgentEvent(type=AgentEventType.TASK_CLOSED, actor=agent_name, task_id=task.id, message=task.title)
+                AgentEvent(
+                    type=AgentEventType.TASK_CLOSED,
+                    actor=agent_name,
+                    task_id=task.id,
+                    message=task.title,
+                    metadata=dict(timing_meta),
+                )
             )
         else:
             board = board.update_task(task.reopen())

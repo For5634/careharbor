@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 from app.agents.factory import agent_framework_status
 from app.core.config import Settings
@@ -35,7 +36,11 @@ def sandbox(runtime):
     settings = Settings(_env_file=None, **defaults)
     if agent_framework_status(settings)["active"] != runtime:
         raise RuntimeError(f"Required runtime missing: {runtime}")
-    engine = create_engine(settings.database_url)
+    engine = create_engine(
+        settings.database_url,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     try:
         Base.metadata.create_all(engine)
         with Session(engine) as db, patch.object(RedisShortTermMemoryStore, "_connect", return_value=None):

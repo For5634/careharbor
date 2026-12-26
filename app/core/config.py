@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     bootstrap_admin_password: str = "admin123"
     bootstrap_student_username: str = "student"
     bootstrap_student_password: str = "student123"
+    demo_quick_login: bool = False
     auth_token_secret: str = "development-only-secret-change-me"
     auth_token_ttl_seconds: int = 1800
     auth_allow_basic: bool = True
@@ -20,6 +21,7 @@ class Settings(BaseSettings):
     agent_max_claims_per_round: int = 4
     agent_max_claims_per_agent: int = 3
     agent_final_acceptance_min_confidence: float = 0.6
+    agent_parallel_claims_enabled: bool = True
     agent_model_default_provider: str = ""
     agent_model_default_model: str = ""
     agent_model_coordinator_provider: str = ""
@@ -47,6 +49,8 @@ class Settings(BaseSettings):
     ai_provider: str = "ollama"
     ai_temperature: float = 0.35
     ai_max_tokens: int = 512
+    ai_max_retries: int = 2
+    ai_retry_backoff_seconds: float = 0.5
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "careharbor-qwen2.5-7b-ft:latest"
     embedding_provider: str = "ollama"

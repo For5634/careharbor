@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import time
 import uuid
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 
 from app.agents.autonomous import CoordinatorAgent
 from app.agents.events import (
@@ -16,6 +18,9 @@ from app.agents.registry import AgentCapability, AgentRegistry
 from app.core.config import Settings
 from app.core.enums import IntentType, RiskLevel
 from app.services.ai import has_high_risk_signal
+
+_DB_TOOL_PERMISSIONS = frozenset({"mysql.messages", "rag.retrieve", "db.read", "db.write"})
+_SERIAL_TASK_KINDS = frozenset({"context", "response_proposal", "response", "safety_review"})
 
 
 class EventDrivenCoordinator:
@@ -33,6 +38,7 @@ class EventDrivenCoordinator:
         self.max_claims_per_round = int(getattr(settings, "agent_max_claims_per_round", 4))
         self.max_claims_per_agent = int(getattr(settings, "agent_max_claims_per_agent", 3))
         self.final_min_confidence = float(getattr(settings, "agent_final_acceptance_min_confidence", 0.6))
+        self.parallel_claims_enabled = bool(getattr(settings, "agent_parallel_claims_enabled", True))
 
     def run(self, board: CollaborationBlackboard) -> CollaborationBlackboard:
         board = self._ensure_root_task(board)
@@ -56,23 +62,12 @@ class EventDrivenCoordinator:
                 candidates = self._claim_candidates(board, claim_counts)
                 if not candidates:
                     break
-            for task, candidate in candidates:
-                current_task = board.tasks.get(task.id, task)
-                if current_task not in board.open_tasks() or not candidate.agent.decide(current_task, board).claim:
-                    continue
-                current_task = current_task.claim(candidate.agent.profile.name)
-                board = board.update_task(current_task).append_event(
-                    AgentEvent(
-                        type=AgentEventType.TASK_CLAIMED,
-                        actor=candidate.agent.profile.name,
-                        task_id=task.id,
-                        message=candidate.decision.reason,
-                        metadata={"confidence": candidate.decision.confidence},
-                    )
-                )
-                result = candidate.agent.act(current_task, board)
-                board = board.apply_turn_result(current_task, candidate.agent.profile.name, result)
-                claim_counts[candidate.agent.profile.name] += 1
+            for group in self._partition_candidates(candidates):
+                if len(group) > 1:
+                    board = self._execute_parallel_group(board, group, claim_counts)
+                else:
+                    task, candidate = group[0]
+                    board = self._execute_single(board, task, candidate, claim_counts)
             board = self._derive_missing_work(board)
             board = self._try_accept_final(board)
             if board.final_artifact_id:
@@ -84,6 +79,141 @@ class EventDrivenCoordinator:
                 message="event-driven agent budget exhausted before final acceptance",
             )
         )
+
+    def _is_parallel_safe(self, task: AgentTask, agent) -> bool:
+        explicit = getattr(agent, "parallel_safe", None)
+        if isinstance(explicit, bool):
+            return explicit
+        if str(task.metadata.get("kind", "")).lower() in _SERIAL_TASK_KINDS:
+            return False
+        profile = getattr(agent, "profile", None)
+        if profile is None:
+            return False
+        if AgentCapability.CONTEXT in getattr(profile, "capabilities", frozenset()):
+            return False
+        if _DB_TOOL_PERMISSIONS & set(getattr(profile, "tool_permissions", frozenset())):
+            return False
+        return True
+
+    def _partition_candidates(self, candidates: list[tuple[AgentTask, object]]) -> list[list[tuple[AgentTask, object]]]:
+        if not self.parallel_claims_enabled or len(candidates) <= 1:
+            return [[item] for item in candidates]
+        groups: list[list[tuple[AgentTask, object]]] = []
+        current_parallel: list[tuple[AgentTask, object]] = []
+        for task, candidate in candidates:
+            if self._is_parallel_safe(task, candidate.agent):
+                current_parallel.append((task, candidate))
+            else:
+                if current_parallel:
+                    groups.append(current_parallel)
+                    current_parallel = []
+                groups.append([(task, candidate)])
+        if current_parallel:
+            groups.append(current_parallel)
+        return groups
+
+    def _execute_single(
+        self,
+        board: CollaborationBlackboard,
+        task: AgentTask,
+        candidate,
+        claim_counts: dict[str, int],
+    ) -> CollaborationBlackboard:
+        current_task = board.tasks.get(task.id, task)
+        if current_task not in board.open_tasks() or not candidate.agent.decide(current_task, board).claim:
+            return board
+        current_task = current_task.claim(candidate.agent.profile.name)
+        board = board.update_task(current_task).append_event(
+            AgentEvent(
+                type=AgentEventType.TASK_CLAIMED,
+                actor=candidate.agent.profile.name,
+                task_id=task.id,
+                message=candidate.decision.reason,
+                metadata={"confidence": candidate.decision.confidence},
+            )
+        )
+        started_at = time.perf_counter()
+        result = candidate.agent.act(current_task, board)
+        duration_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
+        board = board.apply_turn_result(
+            current_task,
+            candidate.agent.profile.name,
+            result,
+            duration_ms=duration_ms,
+            parallel=False,
+        )
+        claim_counts[candidate.agent.profile.name] += 1
+        return board
+
+    def _execute_parallel_group(
+        self,
+        board: CollaborationBlackboard,
+        group: list[tuple[AgentTask, object]],
+        claim_counts: dict[str, int],
+    ) -> CollaborationBlackboard:
+        confirmed: list[tuple[AgentTask, object]] = []
+        open_task_ids = {t.id for t in board.open_tasks()}
+        for task, candidate in group:
+            current_task = board.tasks.get(task.id, task)
+            if current_task.id not in open_task_ids or not candidate.agent.decide(current_task, board).claim:
+                continue
+            claimed_task = current_task.claim(candidate.agent.profile.name)
+            board = board.update_task(claimed_task).append_event(
+                AgentEvent(
+                    type=AgentEventType.TASK_CLAIMED,
+                    actor=candidate.agent.profile.name,
+                    task_id=task.id,
+                    message=candidate.decision.reason,
+                    metadata={"confidence": candidate.decision.confidence, "parallel": True},
+                )
+            )
+            confirmed.append((claimed_task, candidate))
+        if not confirmed:
+            return board
+        if len(confirmed) == 1:
+            claimed_task, candidate = confirmed[0]
+            started_at = time.perf_counter()
+            result = candidate.agent.act(claimed_task, board)
+            duration_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
+            board = board.apply_turn_result(
+                claimed_task,
+                candidate.agent.profile.name,
+                result,
+                duration_ms=duration_ms,
+                parallel=False,
+            )
+            claim_counts[candidate.agent.profile.name] += 1
+            return board
+
+        snapshot_board = board
+
+        def _run_act(claimed_task: AgentTask, candidate):
+            started_at = time.perf_counter()
+            result = candidate.agent.act(claimed_task, snapshot_board)
+            duration_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
+            return result, duration_ms
+
+        max_workers = min(len(confirmed), max(1, self.max_claims_per_round))
+        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="careharbor-agent") as executor:
+            futures = [
+                (claimed_task, candidate, executor.submit(_run_act, claimed_task, candidate))
+                for claimed_task, candidate in confirmed
+            ]
+            completed = [
+                (claimed_task, candidate, *future.result())
+                for claimed_task, candidate, future in futures
+            ]
+
+        for claimed_task, candidate, result, duration_ms in completed:
+            board = board.apply_turn_result(
+                claimed_task,
+                candidate.agent.profile.name,
+                result,
+                duration_ms=duration_ms,
+                parallel=True,
+            )
+            claim_counts[candidate.agent.profile.name] += 1
+        return board
 
     def _ensure_root_task(self, board: CollaborationBlackboard) -> CollaborationBlackboard:
         if board.tasks:

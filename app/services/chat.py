@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.agents.harness import DuplicateTurn, CareHarborAgentHarness
 from app.core.config import Settings
@@ -23,12 +25,17 @@ class ChatService:
         self.settings = settings
         self.ai = AiClient(settings)
         self.agent_harness = CareHarborAgentHarness(db, settings)
+        self.last_stream_telemetry: dict[str, float | str] | None = None
 
     async def stream_chat(self, user: UserAccount, request: ChatRequest):
         emitted = False
         finished = False
+        started_at = time.perf_counter()
+        harness_ms = 0.0
+        ttft_ms: float | None = None
         try:
-            outcome = self.agent_harness.run(user, request)
+            outcome = await run_in_threadpool(self.agent_harness.run, user, request)
+            harness_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
             try:
                 # Queue-backed plans are already committed atomically with the
                 # report. The MCP fallback is also dispatched before streaming
@@ -46,21 +53,45 @@ class ChatService:
             elif outcome.knowledge_refused:
                 fixed = self.settings.knowledge_confidence_refusal_message
             if fixed:
-                self.agent_harness.save_assistant_message(user, outcome.session, fixed)
+                await run_in_threadpool(self.agent_harness.save_assistant_message, user, outcome.session, fixed)
             sid = outcome.session.public_id
             yield sse("meta", ChatStreamEvent(type="meta", sessionId=sid).model_dump())
             if fixed:
                 emitted = True
                 for token in split_text(fixed, 12):
+                    if ttft_ms is None:
+                        ttft_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
                     yield sse("token", ChatStreamEvent(type="token", sessionId=sid, content=token).model_dump())
             else:
                 assistant = []
                 async for token in student_tokens(self.ai.stream(outcome.response_messages)):
+                    if ttft_ms is None:
+                        ttft_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
                     assistant.append(token)
                     yield sse("token", ChatStreamEvent(type="token", sessionId=sid, content=token).model_dump())
                 if not assistant:
                     raise RuntimeError("empty stream")
-                self.agent_harness.save_assistant_message(user, outcome.session, "".join(assistant))
+                await run_in_threadpool(
+                    self.agent_harness.save_assistant_message,
+                    user,
+                    outcome.session,
+                    "".join(assistant),
+                )
+            total_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
+            recorded_ttft = ttft_ms if ttft_ms is not None else total_ms
+            self.last_stream_telemetry = {
+                "session_id": sid,
+                "harness_ms": harness_ms,
+                "ttft_ms": recorded_ttft,
+                "total_ms": total_ms,
+            }
+            logger.info(
+                "Chat stream telemetry session=%s harness_ms=%.2f ttft_ms=%.2f total_ms=%.2f",
+                sid,
+                harness_ms,
+                recorded_ttft,
+                total_ms,
+            )
             finished = True
             yield sse("done", ChatStreamEvent(type="done", sessionId=outcome.session.public_id).model_dump())
         except Exception as exc:

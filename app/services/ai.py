@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import json
-from typing import Iterable
+import logging
+import time
+from typing import Any, Iterable
 
 import httpx
 
 from app.core.config import Settings
 from app.core.enums import IntentType, RiskLevel
 from app.schemas.dtos import AiMessage
+
+logger = logging.getLogger(__name__)
+
+RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
 
 class PromptTemplates:
@@ -59,9 +65,95 @@ class PromptTemplates:
         return AiMessage(role="system", content=content)
 
 
+def _estimate_tokens(text: str) -> int:
+    if not text:
+        return 0
+    return max(1, (len(text) + 1) // 2)
+
+
+def _build_usage(
+    messages: list[AiMessage],
+    output_text: str,
+    raw_usage: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    prompt_text = "\n".join(m.content or "" for m in messages)
+    prompt_chars = len(prompt_text)
+    completion_chars = len(output_text or "")
+    if isinstance(raw_usage, dict) and raw_usage:
+        prompt_tokens = raw_usage.get("prompt_tokens")
+        completion_tokens = raw_usage.get("completion_tokens")
+        total_tokens = raw_usage.get("total_tokens")
+        if prompt_tokens is None and "prompt_eval_count" in raw_usage:
+            prompt_tokens = raw_usage.get("prompt_eval_count")
+        if completion_tokens is None and "eval_count" in raw_usage:
+            completion_tokens = raw_usage.get("eval_count")
+        if prompt_tokens is not None or completion_tokens is not None or total_tokens is not None:
+            p_tok = int(prompt_tokens or 0)
+            c_tok = int(completion_tokens or 0)
+            t_tok = int(total_tokens) if total_tokens is not None else p_tok + c_tok
+            return {
+                "prompt_tokens": p_tok,
+                "completion_tokens": c_tok,
+                "total_tokens": t_tok,
+                "prompt_chars": prompt_chars,
+                "completion_chars": completion_chars,
+                "estimated": False,
+            }
+    est_prompt = _estimate_tokens(prompt_text)
+    est_completion = _estimate_tokens(output_text or "")
+    return {
+        "prompt_tokens": est_prompt,
+        "completion_tokens": est_completion,
+        "total_tokens": est_prompt + est_completion,
+        "prompt_chars": prompt_chars,
+        "completion_chars": completion_chars,
+        "estimated": True,
+    }
+
+
 class AiClient:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, retry_backoff_seconds: float | None = None):
         self.settings = settings
+        self.retry_backoff_seconds = retry_backoff_seconds
+        self.last_telemetry: dict[str, Any] | None = None
+
+    @staticmethod
+    def _normalize_base_url(base_url: str) -> str:
+        return (base_url or "").strip().rstrip("/")
+
+    def _record_telemetry(
+        self,
+        provider: str,
+        model: str,
+        mode: str,
+        started_at: float,
+        messages: list[AiMessage],
+        output_text: str,
+        raw_usage: dict[str, Any] | None = None,
+        attempts: int = 1,
+    ) -> dict[str, Any]:
+        latency_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
+        usage = _build_usage(messages, output_text, raw_usage)
+        telemetry = {
+            "provider": provider,
+            "model": model,
+            "mode": mode,
+            "latency_ms": latency_ms,
+            "attempts": attempts,
+            "usage": usage,
+        }
+        self.last_telemetry = telemetry
+        logger.debug(
+            "AI call provider=%s model=%s mode=%s latency_ms=%.2f attempts=%d total_tokens=%d estimated=%s",
+            provider,
+            model,
+            mode,
+            latency_ms,
+            attempts,
+            usage["total_tokens"],
+            usage["estimated"],
+        )
+        return telemetry
 
     def complete(self, messages: list[AiMessage]) -> str:
         provider = self.settings.ai_provider.lower()
@@ -69,7 +161,10 @@ class AiClient:
             return self._ollama(messages, stream=False)
         if provider == "openai":
             return self._openai(messages, stream=False)
-        return self._mock(messages)
+        started_at = time.perf_counter()
+        text = self._mock(messages)
+        self._record_telemetry("mock", "mock", "complete", started_at, messages, text)
+        return text
 
     async def stream(self, messages: list[AiMessage]):
         provider = self.settings.ai_provider.lower()
@@ -81,40 +176,77 @@ class AiClient:
             async for token in self._openai_stream(messages):
                 yield token
             return
+        started_at = time.perf_counter()
         text = self._mock(messages)
         for chunk in split_text(text, 12):
             yield chunk
+        self._record_telemetry("mock", "mock", "stream", started_at, messages, text)
 
     def _ollama(self, messages: list[AiMessage], stream: bool) -> str:
+        started_at = time.perf_counter()
+        base_url = self._normalize_base_url(self.settings.ollama_base_url)
         payload = {
             "model": self.settings.ollama_model,
             "messages": [m.model_dump() for m in messages],
             "stream": stream,
             "options": {"temperature": self.settings.ai_temperature, "num_predict": self.settings.ai_max_tokens},
         }
-        response = httpx.post(f"{self.settings.ollama_base_url}/api/chat", json=payload, timeout=60)
+        response = httpx.post(f"{base_url}/api/chat", json=payload, timeout=60)
         response.raise_for_status()
-        return response.json()["message"]["content"]
+        body = response.json()
+        content = (body.get("message") or {}).get("content", "")
+        raw_usage = {
+            key: body[key]
+            for key in ("prompt_eval_count", "eval_count")
+            if key in body
+        } or None
+        self._record_telemetry("ollama", self.settings.ollama_model, "complete", started_at, messages, content, raw_usage=raw_usage)
+        return content
 
     async def _ollama_stream(self, messages: list[AiMessage]):
+        started_at = time.perf_counter()
+        base_url = self._normalize_base_url(self.settings.ollama_base_url)
         payload = {
             "model": self.settings.ollama_model,
             "messages": [m.model_dump() for m in messages],
             "stream": True,
             "options": {"temperature": self.settings.ai_temperature, "num_predict": self.settings.ai_max_tokens},
         }
-        async with httpx.AsyncClient(timeout=60) as client:
-            async with client.stream("POST", f"{self.settings.ollama_base_url}/api/chat", json=payload) as response:
-                response.raise_for_status()
-                async for line in response.aiter_lines():
-                    if not line:
-                        continue
-                    data = json.loads(line)
-                    token = data.get("message", {}).get("content", "")
-                    if token:
-                        yield token
+        chunks: list[str] = []
+        raw_usage: dict[str, Any] | None = None
+        try:
+            async with httpx.AsyncClient(timeout=60) as client:
+                async with client.stream("POST", f"{base_url}/api/chat", json=payload) as response:
+                    response.raise_for_status()
+                    async for line in response.aiter_lines():
+                        if not line:
+                            continue
+                        data = json.loads(line)
+                        if "prompt_eval_count" in data or "eval_count" in data:
+                            raw_usage = {
+                                key: data[key]
+                                for key in ("prompt_eval_count", "eval_count")
+                                if key in data
+                            }
+                        token = (data.get("message") or {}).get("content", "")
+                        if token:
+                            chunks.append(token)
+                            yield token
+        finally:
+            self._record_telemetry(
+                "ollama",
+                self.settings.ollama_model,
+                "stream",
+                started_at,
+                messages,
+                "".join(chunks),
+                raw_usage=raw_usage,
+            )
 
     def _openai(self, messages: list[AiMessage], stream: bool) -> str:
+        started_at = time.perf_counter()
+        base_url = self._normalize_base_url(self.settings.openai_base_url)
+        url = f"{base_url}/chat/completions"
         headers = {"Authorization": f"Bearer {self.settings.openai_api_key}"}
         payload = {
             "model": self.settings.openai_model,
@@ -123,11 +255,68 @@ class AiClient:
             "max_tokens": self.settings.ai_max_tokens,
             "stream": stream,
         }
-        response = httpx.post(f"{self.settings.openai_base_url}/chat/completions", headers=headers, json=payload, timeout=60)
-        response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"]
+        max_retries = max(0, int(getattr(self.settings, "ai_max_retries", 2)))
+        backoff = (
+            self.retry_backoff_seconds
+            if self.retry_backoff_seconds is not None
+            else float(getattr(self.settings, "ai_retry_backoff_seconds", 0.5))
+        )
+
+        for attempt in range(max_retries + 1):
+            try:
+                response = httpx.post(url, headers=headers, json=payload, timeout=60)
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                if attempt >= max_retries:
+                    raise
+                delay = max(0.0, backoff) * (2 ** attempt)
+                logger.warning(
+                    "OpenAI request error (%s), retry %d/%d in %.2fs",
+                    type(exc).__name__,
+                    attempt + 1,
+                    max_retries,
+                    delay,
+                )
+                if delay > 0:
+                    time.sleep(delay)
+                continue
+
+            if response.status_code in RETRYABLE_STATUS_CODES and attempt < max_retries:
+                delay = max(0.0, backoff) * (2 ** attempt)
+                logger.warning(
+                    "OpenAI returned HTTP %d, retry %d/%d in %.2fs",
+                    response.status_code,
+                    attempt + 1,
+                    max_retries,
+                    delay,
+                )
+                if delay > 0:
+                    time.sleep(delay)
+                continue
+
+            response.raise_for_status()
+            body = response.json()
+            choices = body.get("choices") or []
+            if not choices:
+                raise RuntimeError("OpenAI response contained empty choices")
+            content = (choices[0].get("message") or {}).get("content") or ""
+            self._record_telemetry(
+                "openai",
+                self.settings.openai_model,
+                "complete",
+                started_at,
+                messages,
+                content,
+                raw_usage=body.get("usage"),
+                attempts=attempt + 1,
+            )
+            return content
+
+        raise RuntimeError("OpenAI request failed after retries")  # pragma: no cover
 
     async def _openai_stream(self, messages: list[AiMessage]):
+        started_at = time.perf_counter()
+        base_url = self._normalize_base_url(self.settings.openai_base_url)
+        url = f"{base_url}/chat/completions"
         headers = {"Authorization": f"Bearer {self.settings.openai_api_key}"}
         payload = {
             "model": self.settings.openai_model,
@@ -136,19 +325,41 @@ class AiClient:
             "max_tokens": self.settings.ai_max_tokens,
             "stream": True,
         }
-        async with httpx.AsyncClient(timeout=60) as client:
-            async with client.stream("POST", f"{self.settings.openai_base_url}/chat/completions", headers=headers, json=payload) as response:
-                response.raise_for_status()
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    raw = line.removeprefix("data: ").strip()
-                    if raw == "[DONE]":
-                        break
-                    data = json.loads(raw)
-                    token = data["choices"][0].get("delta", {}).get("content", "")
-                    if token:
-                        yield token
+        chunks: list[str] = []
+        raw_usage: dict[str, Any] | None = None
+        try:
+            async with httpx.AsyncClient(timeout=60) as client:
+                async with client.stream("POST", url, headers=headers, json=payload) as response:
+                    response.raise_for_status()
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data: "):
+                            continue
+                        raw = line.removeprefix("data: ").strip()
+                        if not raw:
+                            continue
+                        if raw == "[DONE]":
+                            break
+                        data = json.loads(raw)
+                        if isinstance(data.get("usage"), dict) and data["usage"]:
+                            raw_usage = data["usage"]
+                        choices = data.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        token = delta.get("content") or ""
+                        if token:
+                            chunks.append(token)
+                            yield token
+        finally:
+            self._record_telemetry(
+                "openai",
+                self.settings.openai_model,
+                "stream",
+                started_at,
+                messages,
+                "".join(chunks),
+                raw_usage=raw_usage,
+            )
 
     def _mock(self, messages: list[AiMessage]) -> str:
         last = next((m.content for m in reversed(messages) if m.role == "user"), "")
