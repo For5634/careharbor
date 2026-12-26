@@ -39,8 +39,10 @@ services:
       redis:
         condition: service_healthy
     environment:
-      AGENT_FRAMEWORK: ${AGENT_FRAMEWORK:-langgraph}
+      AGENT_FRAMEWORK: ${AGENT_FRAMEWORK:-event_driven_multi_agent}
+      AGENT_PARALLEL_CLAIMS_ENABLED: ${AGENT_PARALLEL_CLAIMS_ENABLED:-true}
       APP_ENVIRONMENT: ${APP_ENVIRONMENT:-development}
+      DEMO_QUICK_LOGIN: ${DEMO_QUICK_LOGIN:-false}
       BOOTSTRAP_USERS_ENABLED: ${BOOTSTRAP_USERS_ENABLED:-true}
       BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-admin}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-admin123}
@@ -50,6 +52,7 @@ services:
       AUTH_TOKEN_TTL_SECONDS: ${AUTH_TOKEN_TTL_SECONDS:-1800}
       AUTH_ALLOW_BASIC: ${AUTH_ALLOW_BASIC:-true}
       AI_PROVIDER: ${AI_PROVIDER:-ollama}
+      AI_MAX_RETRIES: ${AI_MAX_RETRIES:-2}
       OLLAMA_BASE_URL: ${OLLAMA_DOCKER_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-careharbor-qwen2.5-7b-ft:latest}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-ollama}

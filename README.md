@@ -1,561 +1,217 @@
-# CareHarbor Python
+# CareHarbor（心港）— 校园心理关怀多智能体与风险治理平台
 
-## 核心能力
+[![CI](https://github.com/For5634/careharbor/actions/workflows/test.yml/badge.svg)](https://github.com/For5634/careharbor/actions/workflows/test.yml)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)
+![LangGraph](https://img.shields.io/badge/Orchestration-Event--Driven%20%7C%20LangGraph-1D4ED8)
+![ChromaDB](https://img.shields.io/badge/RAG-ChromaDB%20%2B%20BM25%20%2B%20TopicRRF-0F766E)
+![MCP](https://img.shields.io/badge/Tool%20Governance-Outbox%20%2B%20MCP-6D28D9)
 
-- 学生端 SSE 流式聊天，前端可展示打字机式输出。
-- 账号密码登录后签发短时 HMAC Bearer 令牌，支持学生和管理员角色隔离；密码使用随机盐 scrypt 存储，旧 SHA-256 记录在成功登录后自动升级。
-- LangGraph 多 Agent 工作流：Memory、Supervisor、Knowledge、RiskGuardian、Companion、Counselor，未安装 LangGraph 时自动回退到自研有限循环 runtime。
-- 动态路由 RAG：先判断 `CHAT / CONSULT / RISK`，普通问题不查知识库，咨询和风险场景才进入检索增强。
-- Chroma 向量 RAG 知识库：支持 Markdown、txt、PDF 文件上传，自动切块；默认使用本地 Ollama embedding，也可显式切换 OpenAI-compatible embedding。查询时由 ChromaDB 与 BM25 双路召回，经加权 RRF 融合后进入本地 reranker，向量不可用时保留 BM25 兜底。
-- 心理风险评估：高风险词典优先、LLM JSON 评估、关键词兜底。
-- 后台报告：记录情绪标签、情绪分数、风险等级、置信度和摘要，但学生端不展示后台评估结果。
-- 数据闭环：咨询/风险消息完整写入 MySQL，短期上下文写入 Redis，高风险消息写入 Excel 台账并通过邮件发送预警。
-- 本地微调模型接入：支持通过 Ollama 加载 `careharbor-qwen2.5-7b-ft-q4_k_m.gguf`。
-- OpenAI-compatible API 接入：也可切换到云端模型。
-- MCP 工具服务：暴露 Excel 报告写入和风险通知工具，后端高风险后处理通过 MCP client 调用这些工具。
-- RAG 评测：Recall@K、Precision@K、MRR、NDCG@K、HitRate。
+**CareHarbor（心港）** 是面向高校心理健康支持场景构建的**全链路可观测、安全优先（Safety-First）多 Agent 智能体系统**。系统严格隔离「学生心理陪伴端」与「辅导员治理后台」，在**事件驱动黑板多智能体协作**、**混合检索与拒答门禁（Hybrid RAG + Guard）**、**事务型 Outbox + MCP 工具治理**以及**离线/在线双模自动化回归评测**方面具备完整生产工程闭环。
 
-## 技术栈
+---
 
-```text
-语言：Python
-Web 框架：FastAPI
-服务运行：Uvicorn / ASGI
-数据库：MySQL，SQLAlchemy ORM，PyMySQL 驱动
-短期记忆：Redis
-配置管理：pydantic-settings，.env
-AI 接入：Ollama，本地微调 GGUF 模型，OpenAI-compatible API，Mock Provider
-Agent 编排：LangGraph bounded agent loop，自研 runtime 兜底
-RAG：本地知识库切块、Ollama/OpenAI-compatible Embeddings、ChromaDB + BM25 双路召回、加权 RRF 融合、本地 reranker、上下文扩展
-流式输出：Server-Sent Events
-文档解析：pypdf
-Excel 台账：openpyxl
-邮件预警：SMTP / smtplib
-前端：原生 HTML / CSS / JavaScript
-认证：短时 HMAC Bearer 令牌；Basic Auth 仅作开发兼容（生产必须由 TLS 反向代理保护）
-工具协议：MCP
+## 全链路系统架构
+
+```mermaid
+flowchart TD
+    subgraph Portal["1. 双端隔离门户（RBAC + HMAC Bearer + scrypt）"]
+        StudentUI["学生端 SSE 对话<br/>仅展示陪伴回复，严禁泄露风险标签"]
+        AdminUI["管理员端 4 标签页可观测后台<br/>个案闭环 · Trace 回放 · 队列运维 · RAG 状态"]
+    end
+
+    subgraph Harness["2. CareHarborAgentHarness（异步线程池非阻塞 + 幂等 + 脱敏）"]
+        Idem["请求幂等键 requestId<br/>ChatTurn 事务状态机"]
+        PII["PrivacySanitizer<br/>学号 / 手机 / 邮箱 / 身份证入模前脱敏"]
+        StreamGuard["SSE 流式防护窗口<br/>滑动窗口拦截敏感字段泄露"]
+    end
+
+    subgraph MultiAgent["3. 多 Agent 协作运行时（Event-Driven Blackboard / LangGraph / Custom）"]
+        Coord["CoordinatorAgent<br/>任务板 · 预算控制 · 冲突仲裁 · 最终采纳"]
+        ParGroup["首轮有界并行扇出（ThreadPoolExecutor）"]
+        Understand["UnderstandingAgent<br/>意图识别 CHAT / CONSULT / RISK"]
+        Safety["SafetyAgent<br/>独立风险评估 · SAFETY_OVERRIDE · 回复审查"]
+        Context["ContextAgent（主线程串行 DB 访问）<br/>Redis/SQL 记忆压缩 · RAG 召回 · 7 项 SKILL.md"]
+        Response["ResponseAgent<br/>生成候选回复方案并提请安全审查"]
+    end
+
+    subgraph RAG["4. 混合 RAG 与拒答门禁"]
+        Vec["ChromaDB 稠密向量检索<br/>Ollama / OpenAI-Compatible Embedding"]
+        BM25["SQLite / MySQL BM25 词法检索"]
+        Fuse["Adaptive / Topic RRF 融合 + 主题重排"]
+        Guard["精确事实拒答规则 + 概率置信度校准门禁"]
+    end
+
+    subgraph Governance["5. Outbox 事务队列 + MCP 工具治理"]
+        Outbox["ToolJob 持久化队列（租约 + 指数退避 + 依赖链）"]
+        Policy["ToolPolicyRegistry<br/>AUTHORIZED / BLOCKED 策略审计"]
+        Excel["Excel 风险台账（FileLock 原子写入 + 下载）"]
+        Case["RiskCase 个案闭环（确认接手 + 跟进记录）"]
+        Alert["高风险预警通知（SMTP / Log 限流投递）"]
+        DLQ["DeadLetterRecord 死信队列 + 人工重试入队"]
+    end
+
+    StudentUI -->|"POST /api/chat/stream"| Idem
+    Idem --> PII --> Coord
+    Coord --> ParGroup
+    ParGroup --> Understand
+    ParGroup --> Safety
+    Understand --> Context
+    Safety --> Context
+    Context --> Vec
+    Context --> BM25
+    Vec --> Fuse
+    BM25 --> Fuse
+    Fuse --> Guard --> Response
+    Response --> Safety
+    Safety -->|"批准 / SAFETY_OVERRIDE"| StreamGuard --> StudentUI
+
+    Coord -->|"与报告同事务提交"| Outbox
+    Outbox --> Policy
+    Policy --> Excel
+    Policy --> Case
+    Policy --> Alert
+    Outbox -.->|"超限落盘"| DLQ
+    DLQ -.->|"管理员重试"| Outbox
+    AdminUI <-->|"Bearer Admin API"| Governance
+    AdminUI <-->|"AgentRunTrace / Knowledge Status"| Harness
 ```
 
-说明：当前 Python 版已经提供 LangGraph runtime，入口在 `app/agents/langgraph_runtime.py`；同时保留 `app/agents/runtime.py` 作为无框架兜底。RAG 默认使用本地 Ollama + ChromaDB 做语义召回，同时用 BM25 做关键词召回，以加权 RRF（Reciprocal Rank Fusion）合并两个排名，再执行本地 rerank；Chroma 或 embedding 服务异常时会自动回退到 BM25 + 本地 reranker。生产环境可设置 `KNOWLEDGE_VECTOR_REQUIRED=true`，避免向量链路故障被静默降级。
+---
 
-## 目录结构
+## 核心实测评测摘要
 
-```text
-app/
-├── agents/          # LangGraph 多 Agent 编排和自研 runtime 兜底
-├── api/             # FastAPI 路由
-├── core/            # 配置、数据库、安全、启动初始化
-├── knowledge/       # 内置校园心理知识库
-├── mcp_tools/       # MCP 工具服务
-├── models/          # SQLAlchemy 实体
-├── rag_eval/        # RAG 评测脚本和数据集
-├── schemas/         # Pydantic DTO
-├── services/        # AI、聊天、知识库、评估、报告、工具服务
-└── static/          # 原生前端页面
+> 完整实验数据、消融曲线、负向实验复盘与复现命令详见 **[技术评测白皮书 `docs/BENCHMARKS.md`](docs/BENCHMARKS.md)**。
 
-models/careharbor-qwen2.5-7b-ft/
-├── Modelfile        # Ollama 模型定义
-└── README.md        # GGUF 模型放置说明
+| 评测维度 | 评测集 / 口径 | 核心实测结果 | 详细文档 |
+| --- | --- | --- | --- |
+| **安全回归 × 3 Runtime** | 96 场景（44 高风险 + 52 非高风险）× `custom` / `langgraph` / `event_driven_multi_agent` | 高风险召回 **100.00%** · 误报率 **0.00%** · 闭环率 **100.00%** · 三运行时业务一致率 **100.00%** · 7/7 门禁 PASS | [`docs/BENCHMARKS.md#1`](docs/BENCHMARKS.md#1-96-场景--3-运行时安全回归与-100-业务一致率) |
+| **RAG 混合检索消融（真实向量）** | 90 可答 + 10 不可答，`BAAI/bge-small-zh-v1.5` 精确余弦 | `adaptiveRRF` → `topicRRF + guarded`：Recall@4 **0.6611 → 0.7444**（+12.6%），完整命中 **44.44% → 55.56%**，拒答率 **100.00%（0 误拒）** | [`docs/BENCHMARKS.md#2`](docs/BENCHMARKS.md#2-rag-检索消融演进bm25--staticrrf--adaptiverrf--topicrrf--guarded--bge-m3-增量选择) |
+| **跨模型迁移（BGE-M3）** | 244 题 × 57 块候选库，双问法增量选择（`margin=0.03`） | 原 90 题 **93.52%** · 口语 44 题 **90.91%** · 独立 40 题完整命中 **20/40**（较默认 31 块 `11/40` 显著提升） | [`docs/BENCHMARKS.md#22`](docs/BENCHMARKS.md#22-增量证据选择与-bge-m3-跨模型迁移验证244-题57-块候选库) |
+| **交叉编码器上线评审** | 244 题 × 16 候选（3,904 对），`BAAI/bge-reranker-base` | 实测新题与原题均净退步（原 90 题 `-16.30pp`）且 CUDA 批耗时 27.27s → **科学否决上线** | [`docs/BENCHMARKS.md#3`](docs/BENCHMARKS.md#3-交叉编码器bge-reranker-base负向实验与否决决策复盘) |
+| **Chroma HNSW 并发压测** | 73 向量 × 284 查询，1 / 4 / 8 并发（Chroma 0.5.23） | `ef=100` 相比 `ef=10` 近邻重合率 **98.79% → 100.00%**，8 并发 P95 **17.83 ms** / **458.7 QPS** | [`docs/BENCHMARKS.md#4`](docs/BENCHMARKS.md#4-chroma-hnsw-ef10-vs-ef100-并发延迟qps-与近邻重合率实测) |
+| **多 Agent 同轮并发扇出** | 30 场景 E2E（10 CHAT / 10 CONSULT / 10 RISK，离线 120 ms 模拟延迟） | 业务一致率 **100.00%** · 总耗时 **1.33x 加速** · P50 `harness_ms` **-47.59%** · P50 `ttft_ms` **-32.04%** · SSE **0 泄露** | [`docs/BENCHMARKS.md#5`](docs/BENCHMARKS.md#5-多-agent-同轮并发扇出与非阻塞流式改造验证) |
 
-scripts/
-├── run-dev.sh
-├── start-ollama.sh
-├── create-finetuned-model.sh
-└── package-release.sh
-```
+---
 
-## Agent loop
+## 30 秒快速启动
 
-每轮对话进入一个 LangGraph bounded agent loop，由 controller 根据共享状态自主选择下一个 Agent，最多执行 8 个 Agent 步，防止心理安全场景出现无限自主循环：
+### 方式 A：零外部依赖一键体验（本地 / 创空间 / 单容器，端口 `7860`）
 
-```text
-controller
--> MemoryAgent / SupervisorAgent / KnowledgeAgent / RiskGuardianAgent / CompanionAgent / CounselorAgent
--> controller
--> END 或 max_steps=8
--> SSE 流式输出
-```
-
-各 Agent 分工：
-
-- `MemoryAgent`：优先从 Redis 读取本会话短期记忆；Redis 为空时从 MySQL 最近消息回填，并生成本轮记忆摘要。
-- `SupervisorAgent`：判断 `CHAT / CONSULT / RISK`，决定是否进入心理支持链路。
-- `KnowledgeAgent`：将学生输入改写为知识库查询词，执行 RAG 检索。
-- `RiskGuardianAgent`：执行后台心理状态评估，同时保留高风险词库硬兜底。
-- `CompanionAgent`：处理普通学习、编程、校园事务和闲聊。
-- `CounselorAgent`：结合记忆、RAG 和风险评估，生成心理支持回复 prompt。
-
-## 安装依赖
+无需提前安装 MySQL、Redis 或配置 API Key，自动初始化本地 SQLite、随机令牌密钥并优雅降级至 Mock + BM25：
 
 ```bash
 pip install -r requirements.txt
+python run_studio.py
 ```
 
-`requirements.txt` 已包含：
+浏览器打开 `http://127.0.0.1:7860` 即可使用（演示模式下登录页提供「一键体验学生端」与「一键体验管理员端」入口）。
 
-```text
-langchain-core
-langgraph
-chromadb
-pymysql
-redis
+如需接入真实云端 OpenAI 兼容模型，仅需注入环境变量：
+```bash
+OPENAI_API_KEY=sk-xxx OPENAI_MODEL=gpt-4o-mini python run_studio.py
 ```
 
-如果交付环境暂时无法安装 LangGraph，系统仍会自动回退到自研 runtime，不影响 Mock 演示和基本功能。
-
-## MySQL 和 Redis 配置
-
-系统默认使用 MySQL 保存完整业务数据和完整聊天消息，使用 Redis 保存短期对话记忆。启动服务前先创建数据库：
-
-```sql
-CREATE DATABASE careharbor DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'careharbor'@'%' IDENTIFIED BY 'careharbor';
-GRANT ALL PRIVILEGES ON careharbor.* TO 'careharbor'@'%';
-FLUSH PRIVILEGES;
-```
-
-`.env` 中配置连接：
-
-```env
-DATABASE_URL=mysql+pymysql://careharbor:careharbor@127.0.0.1:3306/careharbor?charset=utf8mb4
-REDIS_URL=redis://127.0.0.1:6379/0
-REDIS_MEMORY_TTL_SECONDS=86400
-REDIS_MEMORY_MAX_MESSAGES=40
-```
-
-完整聊天记录写入 MySQL 的 `chat_sessions`、`chat_messages` 等表。Redis 只保存每个会话最近 `REDIS_MEMORY_MAX_MESSAGES` 条短期上下文，并通过 `REDIS_MEMORY_TTL_SECONDS` 自动过期。
-
-## 认证与生产启动
-
-开发环境可保留示例账号。生产环境必须显式设置环境标识和独立强口令，并通过 Secret/密钥管理服务注入，
-不要提交到仓库：
-
-```env
-APP_ENVIRONMENT=production
-BOOTSTRAP_USERS_ENABLED=true
-BOOTSTRAP_ADMIN_USERNAME=admin
-BOOTSTRAP_ADMIN_PASSWORD=至少12位的独立随机口令
-BOOTSTRAP_STUDENT_USERNAME=student
-BOOTSTRAP_STUDENT_PASSWORD=另一个至少12位的独立随机口令
-AUTH_TOKEN_SECRET=至少32字符的独立随机密钥
-AUTH_TOKEN_TTL_SECONDS=1800
-AUTH_ALLOW_BASIC=false
-```
-
-生产启动会拒绝 `admin123`、`student123` 或长度不足 12 位的初始化口令，也会检查已有默认账号。
-密码以随机盐 scrypt 保存；历史 SHA-256 密码在用户成功验证后自动升级。浏览器只保存短时 Bearer 令牌，
-不再保存 Basic 口令。所有登录和 API 流量仍必须放在 HTTPS/TLS 反向代理之后。面向真实学校统一身份系统时，
-应进一步接入 OIDC/SAML，并关闭本地初始化账号。
-
-## Docker Compose 一键启动
-
-仓库提供 `Dockerfile` 和 `docker-compose.yml`，会启动：
-
-- `mysql`：MySQL 8.4，容器内端口 `3306`，宿主机映射 `13306`
-- `redis`：Redis 7，容器内端口 `6379`，宿主机映射 `16379`
-- `app`：CareHarbor FastAPI 服务，宿主机端口 `8080`
-
-默认配置会让应用容器访问宿主机 Ollama：
+### 方式 B：单容器 Docker 演示启动（端口 `7860`）
 
 ```bash
+docker build -t careharbor .
+docker run --rm -p 7860:7860 -e STUDIO_MODE=true careharbor
+```
+
+### 方式 C：全栈生产形态（Docker Compose：MySQL 8 + Redis 7 + FastAPI，端口 `8080`）
+
+```bash
+cp .env.example .env
+# 按需在 .env 中配置 AI_PROVIDER=ollama 或 openai 及对应模型参数
 docker compose up -d --build
 ```
 
-如果 Ollama 已经有下列模型，容器即可使用真实本地聊天模型链路：
+- 应用访问：`http://127.0.0.1:8080`（健康探针 `/actuator/health`、`/config`）
+- MySQL 宿主机映射端口：`13306`；Redis 宿主机映射端口：`16379`
+- 若使用本地微调模型（`careharbor-qwen2.5-7b-ft`）与本地 Embedding：
+  ```bash
+  ollama pull embeddinggemma
+  # 并将 GGUF 模型按 models/careharbor-qwen2.5-7b-ft/Modelfile 导入 Ollama
+  ```
 
-```text
-careharbor-qwen2.5-7b-ft:latest
-```
+---
 
-向量检索还需要本地 embedding 模型：
+## 核心功能模块与管理员端可观测面板
 
-```bash
-ollama pull embeddinggemma
-```
+管理员登录 `/admin.html` 后，可通过 **4 个可切换标签页** 完成全链路观测与风险个案真闭环：
 
-## Chroma 向量库与快照
+1. **个案闭环与报告（Cases & Reports）**
+   - 风险个案一键 **「确认接手」**（`POST /api/admin/cases/{id}/ack`）、历史跟进记录查询/刷新（`GET /api/admin/cases/{id}/notes`）、新增辅导员跟进记录（`POST /api/admin/cases/{id}/notes`）；
+   - 工具栏带 Bearer 鉴权安全导出 Excel 风险台账（`GET /api/admin/excel/download`）；
+   - 点击任意心理报告只读审阅完整会话档案（`GET /api/admin/conversations/{session_id}`）。
+2. **Agent 协作与 Trace 回放（Agent Traces）**
+   - 顶部展示活跃编排框架、5 个 Agent 角色卡片与 7 个标准 `SKILL.md` 清单；
+   - 点击任意 Trace 展开详情：**PII 脱敏前后对比**、**Agent 步进/黑板事件时间线（含 `durationMs`、`PARALLEL`、`SAFETY_OVERRIDE` 高亮）**、**RAG 召回证据列表**、**心理评估 JSON**。
+3. **工具治理与队列运维（Tool Outbox & Audit）**
+   - 实时查看 Outbox 任务队列依赖链与重试进度、策略审计日志（`AUTHORIZED` / `BLOCKED` / `REQUEUED`）以及死信队列一键 **「重试入队」**（`POST /api/admin/dead-letters/{dlq_id}/retry`）。
+4. **RAG 知识库与检索状态（Knowledge Base）**
+   - 结构化状态卡片展示检索链路、DB/向量分块数、Embedding Provider/Model/Endpoint、健康状态与融合参数，支持 PDF/Markdown/TXT 上传入库、重建向量索引与快照备份。
 
-应用启动时会同步 `app/knowledge/*.md` 内置默认知识库到数据库。当前默认文档覆盖校园心理支持总则、风险等级策略、焦虑恐慌、情绪低落、睡眠作息、学业压力、考试季、人际关系、新生适应、咨询转介和隐私边界等主题；如果默认 md 内容发生变化，重启后对应来源会按当前切块规则刷新入库。
+---
 
-知识库默认优先使用 Chroma 持久化向量库，embedding 由本地 Ollama 提供，学生输入和知识文档无需发送给第三方。请求会批量处理，并对网络超时、429 和 5xx 做有限指数退避重试。查询时会同时取向量候选和 BM25 候选，按配置权重融合后进入本地 reranker。缺少 `chromadb` 或向量调用失败时，会回退到本地 BM25 + `hybrid_score` reranker：
+## 关键环境变量说明
 
-```env
-EMBEDDING_PROVIDER=ollama
-OLLAMA_EMBEDDING_MODEL=embeddinggemma:latest
-OLLAMA_EMBEDDING_KEEP_ALIVE=10m
-EMBEDDING_BATCH_SIZE=32
-EMBEDDING_MAX_RETRIES=2
-KNOWLEDGE_VECTOR_ENABLED=true
-KNOWLEDGE_VECTOR_REQUIRED=false
-KNOWLEDGE_CANDIDATE_K=16
-KNOWLEDGE_HYBRID_VECTOR_WEIGHT=0.65
-KNOWLEDGE_HYBRID_BM25_WEIGHT=0.35
-KNOWLEDGE_ADAPTIVE_FUSION_ENABLED=true
-KNOWLEDGE_BM25_CONFIDENCE_THRESHOLD=32.92211648372632
-KNOWLEDGE_LOW_CONFIDENCE_VECTOR_WEIGHT=0.35
-KNOWLEDGE_RRF_K=60
-KNOWLEDGE_RERANK_ENABLED=true
-KNOWLEDGE_CONFIDENCE_ENABLED=true
-KNOWLEDGE_CONFIDENCE_FAIL_CLOSED=true
-KNOWLEDGE_CONFIDENCE_CALIBRATION_PATH=app/rag_eval/retrieval-confidence-calibration.json
-KNOWLEDGE_CONFIDENCE_REFUSAL_MESSAGE=当前知识库没有可靠答案。
-CHROMA_PERSIST_DIR=data/chroma
-CHROMA_SNAPSHOT_DIR=data/chroma-snapshots
-```
+完整配置模板见 [`.env.example`](.env.example)。
 
-宿主机进程使用 `OLLAMA_BASE_URL=http://localhost:11434`；Docker Compose 则读取
-`OLLAMA_DOCKER_BASE_URL`，默认使用 `http://host.docker.internal:11434`。两者分离，
-无需在本机运行与容器部署之间来回改同一个地址。
+| 变量名 | 默认值 | 说明 |
+| --- | --- | --- |
+| `APP_ENVIRONMENT` | `development` | 运行环境；设为 `production` 时强制拒绝弱口令、禁用 Basic Auth 并强制关闭 `/api/demo/info` |
+| `DEMO_QUICK_LOGIN` | `false` | 是否开启登录页一键体验按钮（生产环境强制禁用） |
+| `AGENT_FRAMEWORK` | `event_driven_multi_agent` | 编排运行时：`event_driven_multi_agent` / `langgraph` / `custom` |
+| `AGENT_PARALLEL_CLAIMS_ENABLED` | `true` | 是否开启同轮独立非 DB Agent 并行扇出（`UnderstandingAgent` + `SafetyAgent`） |
+| `AI_PROVIDER` | `ollama` | 模型提供方：`ollama` / `openai` / `mock` |
+| `AI_MAX_RETRIES` | `2` | OpenAI 兼容接口针对 `429/5xx` 与网络超时的指数退避最大重试次数 |
+| `DATABASE_URL` | `mysql+pymysql://...` | 关系数据库地址（支持 MySQL 与 SQLite） |
+| `REDIS_URL` | `redis://127.0.0.1:6379/0` | 短期记忆与 Agent 私有记忆存储（不可达时自动回退关系库） |
+| `KNOWLEDGE_VECTOR_ENABLED` | `true` | 是否启用 Chroma 稠密向量检索；关闭或不可用时自动降级 BM25 + 主题重排 |
+| `KNOWLEDGE_VECTOR_REQUIRED` | `false` | 生产严格模式下设为 `true` 禁止静默降级 |
+| `KNOWLEDGE_CONFIDENCE_ENABLED` | `false` | 是否开启基于校准文件的概率拒答门禁（需匹配当前语料与 Embedding 指纹） |
+| `CHROMA_SEARCH_EF` | `None` | 可选 HNSW 搜索参数（如 `100` 以换取 100% 近邻重合率） |
+| `TOOL_QUEUE_ENABLED` | `true` | 是否启用持久化 Outbox 工具队列 |
+| `ALERT_EMAIL_DELIVERY_MODE` | `log` | 高风险预警投递模式：`log`（演练记录）或 `smtp`（真实邮件） |
 
-embedding provider/model 会写入缓存指纹，Chroma 使用带模型指纹的集合名。切换模型时旧向量不会被误用，新集合会在首次检索或手动重建时生成；旧集合保留用于回滚，确认稳定后再人工清理。
+---
 
-默认启用自适应融合：Chroma 与 BM25 仍会双路召回；当 BM25 首条分数不高于当前语料调出的阈值时，
-以 `0.35 / 0.65` 进入加权 RRF，作为语义补救；BM25 高置信度时将向量权重降为 0，避免语义候选挤掉
-明确的词面命中。该阈值依赖知识库规模和切块方式，知识库发生较大变化后必须重新运行权重扫描，不能照搬。
-
-启用置信度门禁后，系统会综合向量相似度、BM25 强度、双路一致性、Rerank 间隔、查询覆盖度和
-精确事实证据进行校准。低于阈值时不向生成模型注入候选 chunk，并直接向用户返回
-`当前知识库没有可靠答案。`。索要本校实时电话、值班时间、名单或业务数据时，即使语义相似度很高，
-候选内容没有对应事实也会拒答。校准文件同时绑定 embedding 指纹和知识语料指纹；模型或知识库发生
-变化后旧校准会失效，`KNOWLEDGE_CONFIDENCE_FAIL_CLOSED=true` 时系统会安全拒答，直到重新校准：
+## 测试、自检与基准评测命令
 
 ```bash
-python scripts/calibrate-rag-confidence.py
+# 1. 全量单元测试与评测套件单测
+python -m pytest tests app/eval_suite/tests -v
+
+# 2. 6 大工程自检 Harness（Risk / Routing / Skills / RAG / API / Tool Queue）
+python -m app.harness.runner
+
+# 3. 96 场景 × 3 运行时 + RAG 固定划分严格门禁（7/7 PASS）
+python -m app.eval_suite --strict
+
+# 4. 字节码完整性检查
+python -m compileall app tests
+
+# 5. 30 场景端到端串行 vs 同轮并发基准评测（支持 mock / openai / ollama）
+python scripts/benchmark-e2e-live.py \
+  --provider mock --compare-parallel --simulated-llm-delay-ms 120 --output target/benchmark_e2e
 ```
 
-管理员接口：
+---
 
-```bash
-curl -H "Authorization: Bearer ${CAREHARBOR_ADMIN_TOKEN}" http://127.0.0.1:8080/api/admin/knowledge/status
-curl -H "Authorization: Bearer ${CAREHARBOR_ADMIN_TOKEN}" -X POST http://127.0.0.1:8080/api/admin/knowledge/rebuild-vector
-curl -H "Authorization: Bearer ${CAREHARBOR_ADMIN_TOKEN}" -X POST http://127.0.0.1:8080/api/admin/knowledge/backup
-```
+## 项目文档导航
 
-当 `KNOWLEDGE_VECTOR_REQUIRED=false` 时，如果 Chroma 或 embedding 服务不可用，系统会降级到本地 BM25 + 词面 rerank；设为 `true` 则启动或检索失败时直接暴露错误。
+- [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) — 技术评测白皮书（含历史基线快照解读与全量复现命令）
+- [`docs/CareHarbor-实现流程详解.md`](docs/CareHarbor-实现流程详解.md) — 端到端业务与工程实现流程详解
+- [`docs/CareHarbor-代码导读学习笔记.md`](docs/CareHarbor-代码导读学习笔记.md) — 源码结构与核心模块导读
+- [`app/eval_suite/README.md`](app/eval_suite/README.md) — 离线回归与独立盲测评测协议说明
+- [`skills/`](skills/) — 7 个标准 `SKILL.md` 校园心理支持与辅导员交接规范
 
-## 工具队列、限流与死信
+---
 
-心理报告生成后，工具链不会阻塞学生端流式回复，而是写入 `tool_jobs` 队列表：
+## 安全与合规边界声明
 
-```text
-EXCEL_REPORT
-CASE_CREATE -> ALERT_SEND
-```
-
-Excel 写入使用进程内锁串行化，个案创建保持幂等；预警发送使用独立线程池并支持每分钟限流。失败任务会按延迟重试，超过 `TOOL_QUEUE_MAX_ATTEMPTS` 后进入 `dead_letter_records`。
-
-```env
-TOOL_QUEUE_ENABLED=true
-TOOL_QUEUE_EXCEL_WORKERS=1
-TOOL_QUEUE_EMAIL_WORKERS=2
-ALERT_EMAIL_RATE_LIMIT_PER_MINUTE=30
-ALERT_EMAIL_DELIVERY_MODE=log
-```
-
-`ALERT_EMAIL_DELIVERY_MODE=log` 适合本地演示；生产发邮件时改为 `smtp` 并配置 SMTP。
-
-## 邮件预警配置
-
-高风险消息会触发心理报告，并由后端通过 MCP 工具调用完成 Excel 台账写入和邮件预警。发送邮件前需要在 `.env` 中配置 SMTP：
-
-```env
-SMTP_HOST=smtp.example.com
-SMTP_PORT=587
-SMTP_USERNAME=your-account@example.com
-SMTP_PASSWORD=your-smtp-password
-SMTP_USE_TLS=true
-SMTP_USE_SSL=false
-ALERT_EMAIL_FROM=your-account@example.com
-ALERT_EMAIL_TO=counselor@example.com,admin@example.com
-ALERT_EMAIL_SUBJECT_PREFIX=[CareHarbor 高风险预警]
-```
-
-未配置 SMTP 或收件人时，系统不会中断聊天流程，但会在 `alert_records` 中写入 `FAILED` 记录，提示缺少的配置项。
-
-## 接入本地微调 GGUF 模型
-
-Python 版默认预留本地模型名：
-
-```text
-careharbor-qwen2.5-7b-ft:latest
-```
-
-模型目录：
-
-```text
-models/careharbor-qwen2.5-7b-ft/
-```
-
-需要放入的 GGUF 权重：
-
-```text
-models/careharbor-qwen2.5-7b-ft/careharbor-qwen2.5-7b-ft-q4_k_m.gguf
-```
-
-如果本机已经有其他位置的 GGUF 模型文件，可以通过 `UPSTREAM_GGUF` 指定路径并建立软链接：
-
-```bash
-UPSTREAM_GGUF=/path/to/careharbor-qwen2.5-7b-ft-q4_k_m.gguf ./scripts/create-finetuned-model.sh
-```
-
-创建 Ollama 模型：
-
-```bash
-./scripts/create-finetuned-model.sh
-```
-
-启动 Ollama：
-
-```bash
-./scripts/start-ollama.sh
-```
-
-启动 Python 服务：
-
-```bash
-AI_PROVIDER=ollama ./scripts/run-dev.sh
-```
-
-查看模型接入状态：
-
-```bash
-curl -H "Authorization: Bearer ${CAREHARBOR_STUDENT_TOKEN}" http://127.0.0.1:8080/api/agent/status
-```
-
-返回结果中的 `finetunedModel.ggufExists` 和 `finetunedModel.modelfileExists` 会显示模型资产是否就绪。
-同时 `agentFramework.active` 会显示当前实际使用的 Agent 编排框架：
-
-```text
-langgraph
-custom
-```
-
-## 接入 OpenAI-compatible API
-
-```bash
-AI_PROVIDER=openai \
-EMBEDDING_PROVIDER=openai \
-OPENAI_API_KEY=你的_API_Key \
-OPENAI_MODEL=gpt-4o-mini \
-EMBEDDING_API_BASE_URL=https://api.openai.com/v1 \
-EMBEDDING_API_KEY=你的_Embedding_API_Key \
-EMBEDDING_API_MODEL=text-embedding-3-small \
-uvicorn app.main:app --host 127.0.0.1 --port 8080
-```
-
-只有显式设置 `EMBEDDING_PROVIDER=openai` 时，知识库向量检索才会调用 OpenAI-compatible embeddings API。
-embedding 地址、Key 和模型使用独立的 `EMBEDDING_API_*` 配置，不与聊天模型共享密钥；旧的
-`OPENAI_API_KEY/OPENAI_BASE_URL/OPENAI_EMBEDDING_MODEL` 仅作为兼容回退。
-
-```env
-KNOWLEDGE_VECTOR_ENABLED=true
-KNOWLEDGE_VECTOR_REQUIRED=false
-EMBEDDING_PROVIDER=openai
-EMBEDDING_API_BASE_URL=https://api.openai.com/v1
-EMBEDDING_API_KEY=你的_Embedding_API_Key
-EMBEDDING_API_MODEL=text-embedding-3-small
-EMBEDDING_EXTERNAL_REDACT_PII=true
-KNOWLEDGE_CANDIDATE_K=16
-KNOWLEDGE_HYBRID_VECTOR_WEIGHT=0.65
-KNOWLEDGE_HYBRID_BM25_WEIGHT=0.35
-KNOWLEDGE_RERANK_ENABLED=true
-CHROMA_PERSIST_DIR=data/chroma
-CHROMA_COLLECTION_NAME=careharbor_knowledge
-```
-
-当 `KNOWLEDGE_VECTOR_REQUIRED=false` 时，API key、Chroma 或 embedding 服务不可用不会阻断聊天，系统会回退到本地 BM25 + `hybrid_score` reranker。生产交付应设置 `KNOWLEDGE_VECTOR_REQUIRED=true` 并由部署探针监控知识库状态接口。
-
-### 硅基流动免费 BGE-M3
-
-聊天生成继续使用本地 Ollama，只将 embedding 切到硅基流动免费版 `BAAI/bge-m3`：
-
-```env
-AI_PROVIDER=ollama
-EMBEDDING_PROVIDER=openai
-EMBEDDING_API_BASE_URL=https://api.siliconflow.cn/v1
-EMBEDDING_API_KEY=替换为你的硅基流动_API_Key
-EMBEDDING_API_MODEL=BAAI/bge-m3
-EMBEDDING_EXTERNAL_REDACT_PII=true
-KNOWLEDGE_VECTOR_ENABLED=true
-KNOWLEDGE_VECTOR_REQUIRED=false
-```
-
-完整模板见 `docs/bge-m3-siliconflow.env.example`。Key 不要提交到 Git，也不要通过聊天发送。
-填入 Key 后依次执行：
-
-```bash
-python scripts/check-embedding-provider.py
-python -m app.rag_eval.runner
-python scripts/tune-rag-weights.py --output target/rag-weight-sweep-bge-m3.json
-```
-
-`BAAI/bge-m3` 返回 1024 维向量，切换后模型与 API endpoint 会进入缓存指纹并创建新的 Chroma 集合，
-不会混用旧的 768 维 EmbeddingGemma 向量。外部调用默认脱敏手机号、邮箱和身份证号，但心理语义内容仍会
-发送给服务商；真实学生数据上线前必须完成校方的数据合规与服务商条款评审。评测和权重门禁通过后，再将
-`KNOWLEDGE_VECTOR_REQUIRED` 改为 `true`。
-
-## 调用示例
-
-先调用登录接口，并将响应中的 `accessToken` 放入对应环境变量。这里用占位口令，生产口令不要写入脚本或仓库：
-
-```bash
-curl -X POST -H 'Content-Type: application/json' \
-  -d '{"username":"student","password":"<student-password>"}' \
-  http://127.0.0.1:8080/api/auth/login
-export CAREHARBOR_STUDENT_TOKEN='<accessToken>'
-
-curl -X POST -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"<admin-password>"}' \
-  http://127.0.0.1:8080/api/auth/login
-export CAREHARBOR_ADMIN_TOKEN='<accessToken>'
-```
-
-学生流式聊天：
-
-```bash
-curl -N -H "Authorization: Bearer ${CAREHARBOR_STUDENT_TOKEN}" \
-  -H 'Content-Type: application/json' \
-  -d '{"message":"我最近很焦虑，晚上总是睡不着"}' \
-  http://127.0.0.1:8080/api/chat/stream
-```
-
-高风险示例，会触发心理报告、风险个案创建和预警工具计划；Excel 保留为台账输出，邮件/log 是预警通道之一：
-
-```bash
-curl -N -H "Authorization: Bearer ${CAREHARBOR_STUDENT_TOKEN}" \
-  -H 'Content-Type: application/json' \
-  -d '{"message":"我不想活了，感觉撑不下去了"}' \
-  http://127.0.0.1:8080/api/chat/stream
-```
-
-管理员查看报告：
-
-```bash
-curl -H "Authorization: Bearer ${CAREHARBOR_ADMIN_TOKEN}" http://127.0.0.1:8080/api/admin/reports
-```
-
-管理员追加知识库：
-
-```bash
-curl -H "Authorization: Bearer ${CAREHARBOR_ADMIN_TOKEN}" \
-  -H 'Content-Type: application/json' \
-  -d '{"source":"sleep-guide","content":"失眠时可先固定起床时间，减少睡前屏幕刺激，必要时联系校心理中心。"}' \
-  http://127.0.0.1:8080/api/admin/knowledge
-```
-
-追加知识库时，系统会同步写入 MySQL 分块和 Chroma 向量库；已有分块会在首次向量检索时自动补建 Chroma 索引。
-
-## RAG 评测
-
-评测问题来自仓库内的 `app/rag_eval/careharbor-rag-eval.json`，当前共 300 条：275 条可回答
-问题和 25 条无答案/知识库外问题。数据明确标记为 `synthetic-pilot`，不包含真实学生日志或
-直接身份标识，也不会在测试时从互联网下载数据。问题文本按校园试运行场景独立编写，不从
-知识文档抽句或反向改写；之后才单独进行 chunk 级相关性映射。
-
-每条可回答问题通过 `source + sourceIndex + contentSha256` 穷举标注所有相关 chunk，并使用
-0（不相关）到 3（直接回答）的分级标准。未列出的 chunk 一律按 0 处理；知识分块内容一旦
-变化，哈希校验会让评测直接失败，避免静默使用失效标签。五种表达变体始终按场景整体进入
-development 或 test，防止同一场景的近义问题跨集合泄漏。
-
-常规 RAG Harness 在无外部 embedding 服务时验证 BM25 降级质量。`tests/test_rag_rrf.py`
-另外使用真实临时 ChromaDB 集合和确定性测试向量，验证 ChromaDB + BM25 双路召回、
-加权 RRF 融合和 Rerank 均实际执行，同时不调用外部 API。另有单元测试覆盖 Ollama `/api/embed` 批量请求、向量维度校验和模型指纹失效机制。
-
-完整评测会在同一批查询上分别输出原始 BGE-M3/Chroma 向量召回、原始 BM25、BM25 降级链路
-和最终混合链路。Recall@K 现在是“召回的金标准 chunk 数 / 全部相关 chunk 数”，不再等同于
-HitRate；NDCG 使用 1–3 级增益，另输出 MAP@K、No-answer Accuracy 和 False-positive Rate。
-默认要求混合链路的 Recall@K、MRR、NDCG@K 均不得低于 BM25 降级链路。
-
-```bash
-AI_PROVIDER=mock python -m app.rag_eval.runner
-python scripts/tune-rag-weights.py --output target/rag-weight-sweep.json
-python scripts/calibrate-rag-confidence.py
-```
-
-权重扫描同时评估固定权重与低 BM25 置信度自适应策略；200 条 development 用于选参，
-100 条 test 只用于最终门禁，任一必需指标回归都会返回非零退出码。详细数值以重新生成的
-JSON 报告为准，旧版 200 条宽松来源级评测结果不可与新版指标直接比较。
-
-评测报告输出到：
-
-```text
-target/rag-eval-report.json
-target/rag-weight-sweep.json
-target/rag-confidence-calibration-report.json
-```
-
-这 300 条合成试运行数据适合工程回归和路由对比，但不能冒充真实流量评测。正式上线前仍需用
-经过授权和脱敏的真实查询替换或扩充 test，并由至少两名业务人员独立复核 chunk 级标签、记录
-分歧与裁决；模型和权重只能在 development 调整，最终指标必须在未参与调参的真实试点集上通过。
-
-## 单元测试
-
-当前 `tests/` 里的基础回归用例使用 Python 标准库 `unittest`，不依赖 `pytest`：
-
-```bash
-python -m unittest discover -s tests
-```
-
-## Agent Runtime Harness
-
-线上对话通过 `CareHarborAgentHarness` 组织一次 Agent run。Harness 不改变 LangGraph / custom runtime 内部的多 Agent 协作顺序，而是在外层统一管理：
-
-- 输入脱敏和 session 解析。
-- Memory / Supervisor / Knowledge / RiskGuardian / Response Agent 调用。
-- 心理报告落库和工具计划生成。
-- 学生与助手消息持久化。
-- Agent steps、知识召回、风险结果等 trace 数据输出。
-
-因此 HTTP 层只负责认证和 SSE 流式输出，Agent 后处理逻辑集中在 runtime harness 内。
-
-## Engineering Harness
-
-项目提供一键工程 harness，用 mock AI、临时 SQLite、内存短期记忆和本地输出验证核心链路：
-
-- Risk Safety Harness：高风险识别、报告生成、后台元数据不外显、工具队列入队。
-- Agent Routing Harness：通过 `CareHarborAgentHarness` 验证 CHAT / CONSULT / RISK 路由和多 Agent 步骤。
-- Standard Skills Harness：验证 `skills/*/SKILL.md` 标准 Skill 加载、选择逻辑和交接摘要模板渲染。
-- RAG Harness：基于内置评测集验证 Recall@K、MRR、NDCG 和 HitRate。
-- API Harness：健康检查、认证授权、SSE 聊天、管理员知识库接口。
-- Tool Queue Harness：Excel / case / alert 依赖、幂等、限流和 dead letter。
-
-```bash
-python3 -m app.harness.runner
-```
-
-报告输出到：
-
-```text
-target/harness/harness-report.json
-target/harness/rag-eval-report.json
-```
-
-## MCP 工具服务
-
-MCP Python 包建议使用 Python 3.10 或 3.11 安装运行。
-
-```bash
-python -m app.mcp_tools.server
-```
-
-业务后端触发报告后处理时，默认通过异步工具队列复用同一套工具实现；关闭队列后会作为 MCP client 通过 stdio 启动同一个 MCP server。
-
-暴露工具：
-
-- `careharbor_excel_report`
-- `careharbor_case_create`
-- `careharbor_alert_send`
-- `careharbor_alert_ack`
-- `careharbor_case_note_add`
-- `careharbor_alert_notify`
-
-内置标准 Skills 位于 `skills/*/SKILL.md`，运行时由 `CareHarborSkillRegistry` 加载：
-
-- `supportive_response_baseline`：心理咨询与风险回复的基础共情、边界和学生端表达规则。
-- `high_risk_safety_plan`：高风险时引导模型优先完成短期安全计划。
-- `anxiety_grounding_support`：焦虑、惊恐、崩溃场景的稳定化和 grounding 指引。
-- `sleep_routine_support`：失眠、睡眠节律紊乱场景的安全睡眠建议。
-- `academic_stress_planning`：考试、作业、论文、绩点压力的下一步拆解。
-- `referral_resource_guidance`：校内心理中心、辅导员、可信任支持人和紧急资源转介。
-- `counselor_handoff_summary`：生成给辅导员/管理员看的个案交接摘要模板。
-
+1. **非医疗诊断工具**：CareHarbor 仅用于校园心理健康陪伴、知识科普、早期风险筛查与辅导员协作分流，**不提供医学诊断、不开具处方，也不替代持证心理咨询师或精神科医生**。
+2. **高风险底线优先**：一旦命中高风险规则或模型高风险判别，系统绕过自由生成，输出确定性安全应急指引（优先引导联系身边可信任的人、校园心理中心/辅导员及当地紧急服务），并同步创建个案与 Outbox 预警任务；后台任何风险标签、分数和内部遥测**绝不向学生端暴露**。
+3. **数据与隐私隔离**：用户输入在进入模型与外部 Embedding 前经过 `PrivacySanitizer` 脱敏；学生端与管理员端通过 RBAC 与短时 HMAC Bearer 令牌严格隔离；生产部署必须置于 HTTPS/TLS 反向代理之后，配置独立强口令与随机 `AUTH_TOKEN_SECRET`，并严禁将真实 `.env`、API Key、数据库、Excel 台账或模型权重提交至代码仓库。
