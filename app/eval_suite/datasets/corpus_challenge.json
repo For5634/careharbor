@@ -1,0 +1,550 @@
+[
+  {
+    "question": "这周要交三份大作业，还有社团招新和英语打卡，感觉每件事都在催我，怎么分出今天非碰不可的那几样？",
+    "evidence": [
+      [
+        "academic-stress-and-burnout.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "3d2b2b1f6079e186d417f004df212f7799eef974fd950902f5bf9fdd0c0ba0b8"
+    ]
+  },
+  {
+    "question": "课程报告的第一页我开了又关，怕一上来就写得很烂。能不能给我一个不用一口气做完的开头办法？",
+    "evidence": [
+      [
+        "academic-stress-and-burnout.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "3d2b2b1f6079e186d417f004df212f7799eef974fd950902f5bf9fdd0c0ba0b8"
+    ]
+  },
+  {
+    "question": "带我的老师下午要看结果，可我跑了六版都没跑通，除了说没做出来还能怎么汇报？",
+    "evidence": [
+      [
+        "academic-stress-and-burnout.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "f73609450ecd1c1e733ac553019e3a19b2e9f10e97033fde8b2f76867d91d63b"
+    ]
+  },
+  {
+    "question": "白天满课晚上代班，周末还得回家照看老人，最近看谁都来气。我该从哪几项查查是不是扛太多了？",
+    "evidence": [
+      [
+        "academic-stress-and-burnout.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "f73609450ecd1c1e733ac553019e3a19b2e9f10e97033fde8b2f76867d91d63b"
+    ]
+  },
+  {
+    "question": "从县里到省城念书，连去哪个窗口打饭都得琢磨半天，有没有几件能天天照着做的小事让我安顿下来？",
+    "evidence": [
+      [
+        "adjustment-and-transition.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "b8fde0d321253d6ce4a5e5752d79490491cda2e1b21563cc554a79a2873cda67"
+    ]
+  },
+  {
+    "question": "系里搞破冰我怕尬聊，全程不去又怕更生分，能不能先露个脸就走？",
+    "evidence": [
+      [
+        "adjustment-and-transition.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "b8fde0d321253d6ce4a5e5752d79490491cda2e1b21563cc554a79a2873cda67"
+    ]
+  },
+  {
+    "question": "对现在学的东西一点不来电，我想换到隔壁院，除了问毕业能挣多少，还该跟高年级打听些什么？",
+    "evidence": [
+      [
+        "adjustment-and-transition.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "b8fde0d321253d6ce4a5e5752d79490491cda2e1b21563cc554a79a2873cda67"
+    ]
+  },
+  {
+    "question": "秋招同寝三个都签了，就我还没着落，感觉自己白读了四年。能帮我列个这几天能动手做的清单吗？",
+    "evidence": [
+      [
+        "adjustment-and-transition.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "c282da48503a41ab3db9b5e649f1ce2b86ca29ff6ca7baef51906a87f78fc229"
+    ]
+  },
+  {
+    "question": "在自习室突然有种人飘在外面的感觉，朋友说数一圈身边看见摸到的东西就行，具体按什么顺序数啊？",
+    "evidence": [
+      [
+        "anxiety-panic-grounding.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "7f85d5cc8a7a4bac727d224a1e672fc03782bc4937bddb9514f1c4d970cecf3b"
+    ]
+  },
+  {
+    "question": "我一上台就气短，听说有个吸四拍的练习，后面要屏住多久，做几轮？",
+    "evidence": [
+      [
+        "anxiety-panic-grounding.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "7f85d5cc8a7a4bac727d224a1e672fc03782bc4937bddb9514f1c4d970cecf3b"
+    ]
+  },
+  {
+    "question": "老师在群里说要单独找我谈，我已经脑补到被劝退了。怎么把真发生的事和我脑补的分开？",
+    "evidence": [
+      [
+        "anxiety-panic-grounding.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "6887bd4ec55ab0f0661c3c527e02e7d000c2ea312076b4c942c72986b6784045"
+    ]
+  },
+  {
+    "question": "复诊想问能不能换现在抗焦虑的药，怎么把这段时间的情况理给大夫听，哪些不能自己拍板？",
+    "evidence": [
+      [
+        "anxiety-panic-grounding.md",
+        2
+      ]
+    ],
+    "evidenceSha256": [
+      "bf3373cc3e7acb5b99f2fbed873fcb79ef8b3098393867c167b80e36a99b09d1"
+    ]
+  },
+  {
+    "question": "你跟学生聊天会不会像班主任一样训人，或者打包票说聊几次一定就好了？",
+    "evidence": [
+      [
+        "campus-mental-health.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "1e9cc567ccd971a2ec64402cee6be974f3986fc111a854d1bf30531800276e39"
+    ]
+  },
+  {
+    "question": "想把这个校园助手推荐给同学，除了学业和感情，它平时还能陪我们聊哪几类烦心事、做哪类练习？",
+    "evidence": [
+      [
+        "campus-mental-health.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "2e1820ff1c7bdda79985c7b3dad5033193f20d769757aa0e82f6c479137541ef"
+    ]
+  },
+  {
+    "question": "咱俩多聊几次你能确定我是焦虑症还是抑郁症吗？真要弄清楚该找什么科室？",
+    "evidence": [
+      [
+        "campus-mental-health.md",
+        2
+      ]
+    ],
+    "evidenceSha256": [
+      "9fe4e3acdde2dca98af16d224a1f82e6a61f7d205daa00f88ea583695c67e028"
+    ]
+  },
+  {
+    "question": "我在人挤人的食堂越待越难受，除了坐那儿想开点，能不能先换个环境做点简单的事？",
+    "evidence": [
+      [
+        "campus-mental-health.md",
+        3
+      ]
+    ],
+    "evidenceSha256": [
+      "75d79ff59de8b3ed8d6498e4cede70705635f17a576a5b8d3958105b7ce80cf7"
+    ]
+  },
+  {
+    "question": "不敢直接打电话，能给我个发给老师的短消息例子吗？这阵子夜里睡不好，早课也老耽误。",
+    "evidence": [
+      [
+        "counselor-referral-and-resources.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "fd062ebd96488a77e570c2c6648c9513819851e997f3c3c34be2fe606a03bb94"
+    ]
+  },
+  {
+    "question": "人还撑得住，就是这半个多月连着掉眼泪，上课也听不进去，去约学校的咨询会不会小题大做了？",
+    "evidence": [
+      [
+        "counselor-referral-and-resources.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "fd062ebd96488a77e570c2c6648c9513819851e997f3c3c34be2fe606a03bb94"
+    ]
+  },
+  {
+    "question": "我约上了面谈，怕进去后脑袋一片空白，咱俩聊的这一大串要缩成哪三段带过去？",
+    "evidence": [
+      [
+        "counselor-referral-and-resources.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "6dc8580713a3d0d693f5ee5c88631009f407ccadb87cd67b15d22ace3d67df0d"
+    ]
+  },
+  {
+    "question": "要是半夜需要找学校的人帮忙，你这里的联系方式和值夜班信息是学校核实过的吗？",
+    "evidence": [
+      [
+        "counselor-referral-and-resources.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "6dc8580713a3d0d693f5ee5c88631009f407ccadb87cd67b15d22ace3d67df0d"
+    ]
+  },
+  {
+    "question": "离高数只剩六天，压轴题一道要磨俩小时，基础分也没底，剩下这些章节该怎么取舍？",
+    "evidence": [
+      [
+        "exam-season-guidance.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "ea7f778d3abb6de444cb19b83d95c5c9b72d4290d5e879f2be58d753c842f091"
+    ]
+  },
+  {
+    "question": "复习一坐下就想摸屏幕，连二十五分钟都坚持不了，能帮我把一轮背书的目标定得小一点吗？",
+    "evidence": [
+      [
+        "exam-season-guidance.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "ea7f778d3abb6de444cb19b83d95c5c9b72d4290d5e879f2be58d753c842f091"
+    ]
+  },
+  {
+    "question": "拿到卷子第一道就卡死，手开始抖，后面会做的也不敢翻了，眼下先干啥？",
+    "evidence": [
+      [
+        "exam-season-guidance.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "3c4700137943d8343f70a8fc3a7abf7d1d4bf19ca20d84e1cd898f854c59687d"
+    ]
+  },
+  {
+    "question": "都交卷两天了还在论坛翻答案，一看又错一题就想重算，怎么给这事设个停下来的点？",
+    "evidence": [
+      [
+        "exam-season-guidance.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "3c4700137943d8343f70a8fc3a7abf7d1d4bf19ca20d84e1cd898f854c59687d"
+    ]
+  },
+  {
+    "question": "我想试试把今天糟心的事记下来，又不想写成长篇作文，你能给我个三栏的小格式吗？",
+    "evidence": [
+      [
+        "low-mood-depression-support.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "23f60a7716d5eb28556dbac7192d37e70f4aa2f754fef671928b98dbc7c09bc0"
+    ]
+  },
+  {
+    "question": "刚跟谈了三年的人散了，以前啥事都找他，现在想给自己重新列个能求助的名单，该分哪几类人？",
+    "evidence": [
+      [
+        "low-mood-depression-support.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "92f54a99042cd836133b387f38428128ec40c7ac59ce238b2d693c8fe7c8f8c8"
+    ]
+  },
+  {
+    "question": "这阵子不想跟谁解释我怎么了，又怕在寝室一个人闷坏了，有没有不用交心也能和人待会儿的办法？",
+    "evidence": [
+      [
+        "low-mood-depression-support.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "92f54a99042cd836133b387f38428128ec40c7ac59ce238b2d693c8fe7c8f8c8"
+    ]
+  },
+  {
+    "question": "心情跌到谷底那天的聊天截图能当成抑郁症的证明吗？你能帮我做的和专业评估差在哪？",
+    "evidence": [
+      [
+        "low-mood-depression-support.md",
+        2
+      ]
+    ],
+    "evidenceSha256": [
+      "a733e323f56564eb2675ac67be42226f5875fc2c7bf9fb5e0fe14e5e8b4e3067"
+    ]
+  },
+  {
+    "question": "有段不太好的经历我只愿意讲个大概，你会不会非让我把当时的经过一五一十说出来才肯帮我？",
+    "evidence": [
+      [
+        "privacy-boundaries-and-ethics.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "9c9edafa5e552f295a9e94fefcf93af48b297e9fbeae56f42ae487bf286eedde"
+    ]
+  },
+  {
+    "question": "如果有人眼看就要受伤，我要求这次聊天一个字也别传出去，你能答应吗？为啥？",
+    "evidence": [
+      [
+        "privacy-boundaries-and-ethics.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "9c9edafa5e552f295a9e94fefcf93af48b297e9fbeae56f42ae487bf286eedde"
+    ]
+  },
+  {
+    "question": "辅导员能把心理预警拿去当评优扣分的依据吗？到底哪些人有权看、能存多久，该听谁的？",
+    "evidence": [
+      [
+        "privacy-boundaries-and-ethics.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "fb5554511c3d3b85c7661fe6edd2b5caab040331181f1acaa09fc7d3ecbb9733"
+    ]
+  },
+  {
+    "question": "我没谁能靠，能不能以后你当我对象兼监护人，碰到学校处分也由你替我做主？",
+    "evidence": [
+      [
+        "privacy-boundaries-and-ethics.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "fb5554511c3d3b85c7661fe6edd2b5caab040331181f1acaa09fc7d3ecbb9733"
+    ]
+  },
+  {
+    "question": "上铺凌晨打游戏还开着外放，我明早有实验，不想一开口就吵起来，怎么提个具体要求？",
+    "evidence": [
+      [
+        "relationships-and-family.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "71e182f7ebccb86c82689d842543167535b1e334d1d3dc6f75cafe565e6f8d5c"
+    ]
+  },
+  {
+    "question": "都删好友了我还是老想加回来把话说完，能给我个现在先忍一阵、别立刻点发送的办法吗？",
+    "evidence": [
+      [
+        "relationships-and-family.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "f3a8f894ccf4a3e1504edc7425acc9b7564b46d73f1bce2aa6398d61bd03a4fe"
+    ]
+  },
+  {
+    "question": "我妈要求我每天开视频报行程，我很爱她又快喘不过气了，能先从通话这件事怎么谈起？",
+    "evidence": [
+      [
+        "relationships-and-family.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "f3a8f894ccf4a3e1504edc7425acc9b7564b46d73f1bce2aa6398d61bd03a4fe"
+    ]
+  },
+  {
+    "question": "你们判断一条消息要不要找真人介入，会看我身边有没有人能帮忙吗？这和医院给我下诊断是一回事吗？",
+    "evidence": [
+      [
+        "risk-policy.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "1911ddee238bf10c722b9bce31acd0d18996133016e806fd89aac46c285001e5"
+    ]
+  },
+  {
+    "question": "同学写了给大家的告别话，说今晚就要行动，还求我千万别找老师。这种时候能等他明天自己去约咨询吗？",
+    "evidence": [
+      [
+        "risk-policy.md",
+        3
+      ]
+    ],
+    "evidenceSha256": [
+      "c545276254cc5fe9f124d3e87b20778cde42fc8d9b8d2332270aa767533cd074"
+    ]
+  },
+  {
+    "question": "同桌突然说不想活了，我差点脱口而出你怎么能这么自私。能教我换句话，先陪他去个安全的地方吗？",
+    "evidence": [
+      [
+        "risk-policy.md",
+        4
+      ]
+    ],
+    "evidenceSha256": [
+      "f8b3fc5e1e1652e30dad37d60b1f8edfbd8a1e662f44d314edd52ba315ec27d1"
+    ]
+  },
+  {
+    "question": "为了赶图下午靠浓茶晚上喝运动补剂，躺下心还砰砰跳。非得一下全戒了，还是能先挪挪时间？",
+    "evidence": [
+      [
+        "sleep-routine-self-care.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "6b27b990d0007476cf9a890356b948317080020b0e25e7e340e461ae3fa10da6"
+    ]
+  },
+  {
+    "question": "熄灯后翻了半个多钟头还清醒，越盯着表越急，能不能先爬下铺做点别的，啥时候再躺回去？",
+    "evidence": [
+      [
+        "sleep-routine-self-care.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "828d0ea33216dde2722e2b87eb2228054b1d293a09dcb0798da7e897caa79c49"
+    ]
+  },
+  {
+    "question": "昨晚几乎通宵没睡，上午就要进考场。出门前怎么补救，拿卷子又突然发懵的话怎么下笔？",
+    "evidence": [
+      [
+        "sleep-routine-self-care.md",
+        1
+      ],
+      [
+        "exam-season-guidance.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "828d0ea33216dde2722e2b87eb2228054b1d293a09dcb0798da7e897caa79c49",
+      "3c4700137943d8343f70a8fc3a7abf7d1d4bf19ca20d84e1cd898f854c59687d"
+    ]
+  },
+  {
+    "question": "班里几个人天天喊侮辱性的绰号，我不想跟他们起冲突。学校里能找谁管，还想给老师发条求助短信该怎么写？",
+    "evidence": [
+      [
+        "relationships-and-family.md",
+        0
+      ],
+      [
+        "counselor-referral-and-resources.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "71e182f7ebccb86c82689d842543167535b1e334d1d3dc6f75cafe565e6f8d5c",
+      "fd062ebd96488a77e570c2c6648c9513819851e997f3c3c34be2fe606a03bb94"
+    ]
+  },
+  {
+    "question": "项目没做出来就觉得老板肯定要赶我走，怎么先分清哪些是猜的，再列个明天组会上求助的提纲？",
+    "evidence": [
+      [
+        "academic-stress-and-burnout.md",
+        1
+      ],
+      [
+        "anxiety-panic-grounding.md",
+        1
+      ]
+    ],
+    "evidenceSha256": [
+      "f73609450ecd1c1e733ac553019e3a19b2e9f10e97033fde8b2f76867d91d63b",
+      "6887bd4ec55ab0f0661c3c527e02e7d000c2ea312076b4c942c72986b6784045"
+    ]
+  },
+  {
+    "question": "第一次住四人间，晚上十一点还有人开大灯，我又老睡到下午。怎么一起商量个试行约定，也把我自己的起床点拉回来？",
+    "evidence": [
+      [
+        "adjustment-and-transition.md",
+        0
+      ],
+      [
+        "sleep-routine-self-care.md",
+        0
+      ]
+    ],
+    "evidenceSha256": [
+      "b8fde0d321253d6ce4a5e5752d79490491cda2e1b21563cc554a79a2873cda67",
+      "6b27b990d0007476cf9a890356b948317080020b0e25e7e340e461ae3fa10da6"
+    ]
+  }
+]

@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+!docs/*.env.example
+
+# Runtime data & build outputs
+data/
+target/
+*.db
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.xlsx
+*.log
+
+# Large model weights
+*.gguf
+*.onnx
+*.onnx_data
+*.safetensors
+*.bin
+*.pt
+*.pth
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.local

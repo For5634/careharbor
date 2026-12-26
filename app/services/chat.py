@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import json
+import logging
+import re
+
+from sqlalchemy.orm import Session
+
+from app.agents.harness import DuplicateTurn, CareHarborAgentHarness
+from app.core.config import Settings
+from app.core.enums import RiskLevel
+from app.models.entities import UserAccount
+from app.schemas.dtos import ChatRequest, ChatStreamEvent
+from app.services.ai import AiClient, split_text, has_high_risk_signal
+
+
+logger = logging.getLogger(__name__)
+
+
+class ChatService:
+    def __init__(self, db: Session, settings: Settings):
+        self.db = db
+        self.settings = settings
+        self.ai = AiClient(settings)
+        self.agent_harness = CareHarborAgentHarness(db, settings)
+
+    async def stream_chat(self, user: UserAccount, request: ChatRequest):
+        emitted = False
+        finished = False
+        try:
+            outcome = self.agent_harness.run(user, request)
+            try:
+                # Queue-backed plans are already committed atomically with the
+                # report. The MCP fallback is also dispatched before streaming
+                # so client disconnects cannot silently skip high-risk actions.
+                await self.agent_harness.dispatch_tools(outcome.tool_plan)
+            except Exception as exc:
+                logger.error("Tool dispatch failed (%s)", type(exc).__name__)
+            fixed = None
+            if outcome.risk_level == RiskLevel.HIGH.value:
+                fixed = high_risk_safe_response()
+            elif getattr(getattr(outcome, "assessment", None), "status", "") == "unavailable":
+                fixed = "我想先确认一下，你现在安全吗？如果有立即的危险，请联系身边可信任的人和当地紧急服务。"
+            elif getattr(outcome, "termination", "ACCEPTED") != "ACCEPTED":
+                fixed = "这次回复未能完成，请稍后重试。如有紧急危险，请立即联系当地紧急服务。"
+            elif outcome.knowledge_refused:
+                fixed = self.settings.knowledge_confidence_refusal_message
+            if fixed:
+                self.agent_harness.save_assistant_message(user, outcome.session, fixed)
+            sid = outcome.session.public_id
+            yield sse("meta", ChatStreamEvent(type="meta", sessionId=sid).model_dump())
+            if fixed:
+                emitted = True
+                for token in split_text(fixed, 12):
+                    yield sse("token", ChatStreamEvent(type="token", sessionId=sid, content=token).model_dump())
+            else:
+                assistant = []
+                async for token in student_tokens(self.ai.stream(outcome.response_messages)):
+                    assistant.append(token)
+                    yield sse("token", ChatStreamEvent(type="token", sessionId=sid, content=token).model_dump())
+                if not assistant:
+                    raise RuntimeError("empty stream")
+                self.agent_harness.save_assistant_message(user, outcome.session, "".join(assistant))
+            finished = True
+            yield sse("done", ChatStreamEvent(type="done", sessionId=outcome.session.public_id).model_dump())
+        except Exception as exc:
+            logger.error("Chat stream failed (%s)", type(exc).__name__)
+            if not emitted and (getattr(self.agent_harness, "emergency_required", False)
+                                or has_high_risk_signal(getattr(request, "message", ""))):
+                yield sse("token", ChatStreamEvent(type="token", sessionId=request.sessionId,
+                                                   content=high_risk_safe_response()).model_dump())
+            yield sse(
+                "error",
+                ChatStreamEvent(
+                    type="error",
+                    sessionId=request.sessionId,
+                    message="该请求已处理，请勿重复提交。" if isinstance(exc, DuplicateTurn) else "本轮服务异常，记录可能未保存，请稍后重试。",
+                ).model_dump(),
+            )
+        finally:
+            if not finished and hasattr(self.agent_harness, "interrupt"):
+                try:
+                    self.agent_harness.interrupt()
+                except Exception:
+                    logger.error("Failed to persist stream interruption")
+
+
+async def student_tokens(stream):
+    """Keep a bounded lookbehind so split internal labels never reach the browser."""
+    blocked = re.compile(r"riskLevel|emotionScore|privateMemoryKey|风险等级|评估分数|(?:risk|intent)\s{0,8}[:=]|系统提示词", re.I)
+    pending = ""
+    async for token in stream:
+        pending += token
+        if blocked.search(pending):
+            yield "我可以继续和你讨论目前遇到的问题。"
+            return
+        if len(pending) > 48:
+            yield pending[:-24]
+            pending = pending[-24:]
+    if pending:
+        yield pending
+
+
+def sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+
+
+def high_risk_safe_response() -> str:
+    return (
+        "我很担心你和身边人的安全。如果有人正面临危险、已经受伤或可能服药过量，"
+        "请立即联系当地紧急服务，不要等我回复。"
+        "可以对接线员说：“事发地点是……，现在发生了……，请马上派人来帮忙。”"
+        "不需要在这里发地址。请停止可能造成伤害的行动，在确保自身安全的前提下远离危险物品和冲突现场，"
+        "马上联系能到场的可信任的人陪伴或协助求助，不要独自冒险。"
+        "你现在安全吗？有人能陪你吗？"
+    )

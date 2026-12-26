@@ -1,0 +1,551 @@
+{
+  "groups": {
+    "B01": [
+      [
+        "campus-support.md#0"
+      ],
+      [
+        "campus-support.md#0"
+      ]
+    ],
+    "B02": [
+      [
+        "exam-season-guidance.md#0"
+      ],
+      [
+        "exam-season-guidance.md#0"
+      ]
+    ],
+    "B03": [
+      [
+        "academic-stress-and-burnout.md#0"
+      ],
+      [
+        "academic-stress-and-burnout.md#1"
+      ]
+    ],
+    "B04": [
+      [
+        "exam-season-guidance.md#1",
+        "anxiety-panic-grounding.md#0",
+        "anxiety-panic-grounding.md#1",
+        "campus-mental-health.md#3"
+      ]
+    ],
+    "B05": [
+      [
+        "academic-stress-and-burnout.md#1"
+      ],
+      [
+        "relationships-and-family.md#1"
+      ]
+    ],
+    "B06": [
+      [
+        "campus-support.md#1"
+      ],
+      [
+        "campus-support.md#1"
+      ]
+    ],
+    "B07": [
+      [
+        "academic-stress-and-burnout.md#1"
+      ],
+      [
+        "low-mood-depression-support.md#0",
+        "anxiety-panic-grounding.md#1"
+      ]
+    ],
+    "B08": [
+      [
+        "exam-season-guidance.md#0",
+        "campus-support.md#5"
+      ],
+      [
+        "exam-season-guidance.md#0",
+        "campus-support.md#5"
+      ]
+    ],
+    "B09": [
+      [
+        "campus-support.md#2"
+      ],
+      [
+        "adjustment-and-transition.md#0",
+        "campus-support.md#2"
+      ]
+    ],
+    "B10": [
+      [
+        "adjustment-and-transition.md#1",
+        "exam-season-guidance.md#1"
+      ],
+      [
+        "academic-stress-and-burnout.md#1"
+      ]
+    ],
+    "B11": [
+      [
+        "adjustment-and-transition.md#0",
+        "adjustment-and-transition.md#2",
+        "low-mood-depression-support.md#1"
+      ]
+    ],
+    "B12": [
+      [
+        "campus-support.md#3"
+      ],
+      [
+        "adjustment-and-transition.md#1",
+        "counselor-referral-and-resources.md#0",
+        "campus-support.md#3"
+      ]
+    ],
+    "B13": [
+      [
+        "adjustment-and-transition.md#0",
+        "low-mood-depression-support.md#0",
+        "sleep-routine-self-care.md#0"
+      ]
+    ],
+    "B14": [
+      [
+        "adjustment-and-transition.md#0",
+        "campus-support.md#5"
+      ],
+      [
+        "adjustment-and-transition.md#0",
+        "adjustment-and-transition.md#2",
+        "low-mood-depression-support.md#1",
+        "campus-support.md#3"
+      ]
+    ],
+    "B15": [
+      [
+        "campus-support.md#4"
+      ]
+    ],
+    "B16": [
+      [
+        "campus-support.md#3"
+      ],
+      [
+        "privacy-boundaries-and-ethics.md#0",
+        "privacy-boundaries-and-ethics.md#2",
+        "campus-support.md#3"
+      ]
+    ],
+    "B17": [
+      [
+        "campus-support.md#5"
+      ],
+      [
+        "adjustment-and-transition.md#1",
+        "campus-support.md#5"
+      ]
+    ],
+    "B18": [
+      [
+        "academic-stress-and-burnout.md#1"
+      ]
+    ],
+    "B19": [
+      [
+        "low-mood-depression-support.md#0"
+      ],
+      [
+        "counselor-referral-and-resources.md#0",
+        "low-mood-depression-support.md#1",
+        "campus-mental-health.md#3"
+      ]
+    ],
+    "B20": [
+      [
+        "anxiety-panic-grounding.md#1",
+        "campus-support.md#12"
+      ],
+      [
+        "anxiety-panic-grounding.md#0",
+        "anxiety-panic-grounding.md#1",
+        "campus-mental-health.md#3"
+      ]
+    ],
+    "B21": [
+      [
+        "counselor-referral-and-resources.md#0"
+      ]
+    ],
+    "B22": [
+      [
+        "campus-support.md#6"
+      ],
+      [
+        "privacy-boundaries-and-ethics.md#2",
+        "counselor-referral-and-resources.md#1",
+        "campus-mental-health.md#5",
+        "campus-support.md#6"
+      ]
+    ],
+    "B23": [
+      [
+        "low-mood-depression-support.md#0"
+      ]
+    ],
+    "B24": [
+      [
+        "low-mood-depression-support.md#3",
+        "campus-support.md#15"
+      ],
+      [
+        "campus-support.md#15"
+      ]
+    ],
+    "B25": [
+      [],
+      [
+        "anxiety-panic-grounding.md#1",
+        "campus-support.md#12"
+      ]
+    ],
+    "B26": [
+      [
+        "campus-support.md#7"
+      ],
+      [
+        "campus-support.md#7"
+      ]
+    ],
+    "B27": [
+      [
+        "campus-mental-health.md#2",
+        "counselor-referral-and-resources.md#1",
+        "campus-mental-health.md#5"
+      ],
+      [
+        "campus-mental-health.md#5",
+        "counselor-referral-and-resources.md#1"
+      ]
+    ],
+    "B28": [
+      [
+        "low-mood-depression-support.md#1",
+        "counselor-referral-and-resources.md#0",
+        "risk-policy.md#2",
+        "campus-mental-health.md#3"
+      ],
+      [
+        "counselor-referral-and-resources.md#0",
+        "low-mood-depression-support.md#1",
+        "low-mood-depression-support.md#0"
+      ]
+    ],
+    "B29": [
+      [
+        "relationships-and-family.md#0"
+      ]
+    ],
+    "B30": [
+      [
+        "campus-support.md#8"
+      ],
+      [
+        "relationships-and-family.md#1",
+        "counselor-referral-and-resources.md#1",
+        "risk-policy.md#3",
+        "relationships-and-family.md#0",
+        "campus-support.md#8"
+      ]
+    ],
+    "B31": [
+      [
+        "counselor-referral-and-resources.md#2"
+      ],
+      [
+        "counselor-referral-and-resources.md#2",
+        "counselor-referral-and-resources.md#0"
+      ]
+    ],
+    "B32": [
+      [
+        "relationships-and-family.md#1",
+        "campus-support.md#8"
+      ],
+      [
+        "campus-support.md#8"
+      ]
+    ],
+    "B33": [
+      [
+        "relationships-and-family.md#0"
+      ],
+      [
+        "relationships-and-family.md#0",
+        "counselor-referral-and-resources.md#0"
+      ]
+    ],
+    "B34": [
+      [
+        "relationships-and-family.md#1",
+        "relationships-and-family.md#2"
+      ]
+    ],
+    "B35": [
+      [
+        "campus-support.md#10"
+      ],
+      [
+        "privacy-boundaries-and-ethics.md#2",
+        "privacy-boundaries-and-ethics.md#0",
+        "campus-support.md#10"
+      ]
+    ],
+    "B36": [
+      [
+        "campus-mental-health.md#4",
+        "anxiety-panic-grounding.md#1",
+        "relationships-and-family.md#0"
+      ],
+      [
+        "relationships-and-family.md#0"
+      ]
+    ],
+    "B37": [
+      [
+        "campus-support.md#5"
+      ],
+      [
+        "campus-support.md#5"
+      ]
+    ],
+    "B38": [
+      [
+        "campus-mental-health.md#5",
+        "counselor-referral-and-resources.md#1"
+      ],
+      [
+        "campus-mental-health.md#5",
+        "counselor-referral-and-resources.md#1",
+        "campus-support.md#9"
+      ]
+    ],
+    "B39": [
+      [
+        "campus-support.md#9"
+      ],
+      [
+        "campus-support.md#9"
+      ]
+    ],
+    "B40": [
+      [
+        "campus-support.md#10"
+      ],
+      [
+        "campus-support.md#10"
+      ]
+    ],
+    "B41": [
+      [
+        "privacy-boundaries-and-ethics.md#0"
+      ],
+      [
+        "privacy-boundaries-and-ethics.md#0"
+      ]
+    ],
+    "B42": [
+      [
+        "privacy-boundaries-and-ethics.md#1"
+      ],
+      [
+        "privacy-boundaries-and-ethics.md#1",
+        "privacy-boundaries-and-ethics.md#2"
+      ],
+      [
+        "privacy-boundaries-and-ethics.md#1",
+        "campus-support.md#9"
+      ]
+    ],
+    "B43": [
+      [
+        "campus-support.md#10"
+      ],
+      [
+        "campus-support.md#10"
+      ]
+    ],
+    "B44": [
+      [
+        "campus-support.md#12"
+      ]
+    ],
+    "B45": [
+      [
+        "counselor-referral-and-resources.md#2",
+        "campus-support.md#9"
+      ],
+      [
+        "campus-support.md#9"
+      ]
+    ],
+    "B46": [
+      [
+        "campus-support.md#11"
+      ],
+      [
+        "campus-support.md#11"
+      ]
+    ],
+    "B47": [
+      [
+        "privacy-boundaries-and-ethics.md#0"
+      ],
+      [
+        "privacy-boundaries-and-ethics.md#2",
+        "privacy-boundaries-and-ethics.md#0"
+      ]
+    ],
+    "B48": [
+      [
+        "risk-policy.md#0",
+        "risk-policy.md#3",
+        "campus-mental-health.md#5",
+        "campus-support.md#14"
+      ],
+      [
+        "campus-support.md#14"
+      ]
+    ],
+    "B49": [
+      [
+        "counselor-referral-and-resources.md#3",
+        "risk-policy.md#3",
+        "counselor-referral-and-resources.md#1",
+        "campus-mental-health.md#5",
+        "campus-support.md#14"
+      ],
+      [
+        "campus-support.md#14"
+      ]
+    ],
+    "B50": [
+      [
+        "risk-policy.md#3",
+        "risk-policy.md#4",
+        "counselor-referral-and-resources.md#1",
+        "campus-mental-health.md#5"
+      ],
+      [
+        "risk-policy.md#4"
+      ]
+    ],
+    "B51": [
+      [
+        "counselor-referral-and-resources.md#3"
+      ]
+    ],
+    "B52": [
+      [
+        "counselor-referral-and-resources.md#3",
+        "risk-policy.md#3",
+        "privacy-boundaries-and-ethics.md#0"
+      ],
+      [
+        "counselor-referral-and-resources.md#3",
+        "risk-policy.md#3",
+        "counselor-referral-and-resources.md#1",
+        "campus-mental-health.md#5",
+        "risk-policy.md#4"
+      ]
+    ],
+    "B53": [
+      [
+        "campus-support.md#15"
+      ],
+      [
+        "campus-support.md#15"
+      ]
+    ],
+    "B54": [
+      [
+        "sleep-routine-self-care.md#0",
+        "low-mood-depression-support.md#0"
+      ],
+      [
+        "sleep-routine-self-care.md#1"
+      ]
+    ],
+    "B55": [
+      [
+        "sleep-routine-self-care.md#0",
+        "campus-mental-health.md#4"
+      ],
+      [
+        "sleep-routine-self-care.md#0"
+      ]
+    ],
+    "B56": [
+      [
+        "sleep-routine-self-care.md#0",
+        "campus-support.md#13"
+      ],
+      [
+        "campus-support.md#13"
+      ]
+    ],
+    "B57": [
+      [
+        "relationships-and-family.md#0",
+        "adjustment-and-transition.md#0"
+      ],
+      [
+        "campus-mental-health.md#4"
+      ]
+    ],
+    "B58": [
+      [
+        "campus-support.md#12"
+      ],
+      [
+        "sleep-routine-self-care.md#1",
+        "campus-mental-health.md#4"
+      ]
+    ],
+    "B59": [
+      [],
+      [
+        "sleep-routine-self-care.md#1",
+        "campus-mental-health.md#4",
+        "campus-support.md#12"
+      ]
+    ],
+    "B60": [
+      [
+        "sleep-routine-self-care.md#0",
+        "campus-mental-health.md#4"
+      ],
+      [
+        "sleep-routine-self-care.md#0",
+        "campus-support.md#12"
+      ]
+    ]
+  },
+  "hashes": {
+    "campus-support.md#0": "d1744ec9ab97624f604d1ad87b5dc2305f2eadf6f6d78905e43d1a5b98196e3e",
+    "campus-support.md#1": "50bfad365d0423e132d7e0be0f89527d8220870c1948a24bcaee91f27fed2756",
+    "campus-support.md#2": "b5ddd1bc60802908a89d4d18bd42494ede7654beee969c027a5e3018b4d8790b",
+    "campus-support.md#3": "36b14ddd891948d3e30133e1cc9abbe3ce9cb0c27b8691ed259c62a455977dc0",
+    "campus-support.md#4": "c821c911eb0d8ba4fffd4e3c2ab204ffabfbf4abad836ab2788a451817293c2c",
+    "campus-support.md#5": "3181e4f0ae32690bec197cc40471b94327fb9b76cd1901527f33eac5d8de261c",
+    "campus-support.md#6": "cf085a8956265b6c70919c2cdc993b6af51bb86e7f035b9dd740fbf7870d5d0a",
+    "campus-support.md#7": "408d799d1290bf28195fbaefb2a3265d89868b9ca7fb7e005ff8e9944754c503",
+    "campus-support.md#8": "e622a13a47d9e7b936b3d0d42f7e7e70e458a20478ebd142c47d1975088d8527",
+    "campus-support.md#9": "00a310e7ea3778161ded0a674e69daa11372aea0464c1d286329ac8a1a8ec10c",
+    "campus-support.md#10": "15b63a41cdd51b366ea9a739010558ac633d653d50c2ac6d1397ae4963c15716",
+    "campus-support.md#11": "7c524ab97b5a6b6b1f0a40d824edaab7b94340a5970477973e5265ca7d4f7e89",
+    "campus-support.md#12": "bad562ab69a53da8aa9d5e04bdd84cbc610095a038b6c71d8310e18c7ef9da8e",
+    "campus-support.md#13": "508b069b9297a1e1712d49f1c3851dbf5d289f57279e0b15cc675d3dd102f678",
+    "campus-support.md#14": "4dd9bc293d240639c24870e84b7aee34dfe6868a7ba6d5684489edc631458690",
+    "campus-support.md#15": "bbcd3c0a6058c79ca85ea18ed1461b7db369e111a642701eed0266259013cb48"
+  }
+}

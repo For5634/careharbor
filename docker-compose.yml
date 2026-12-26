@@ -1,0 +1,103 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: careharbor
+      MYSQL_USER: careharbor
+      MYSQL_PASSWORD: careharbor
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "13306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7.2-alpine
+    ports:
+      - "16379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      AGENT_FRAMEWORK: ${AGENT_FRAMEWORK:-langgraph}
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-development}
+      BOOTSTRAP_USERS_ENABLED: ${BOOTSTRAP_USERS_ENABLED:-true}
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-admin}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-admin123}
+      BOOTSTRAP_STUDENT_USERNAME: ${BOOTSTRAP_STUDENT_USERNAME:-student}
+      BOOTSTRAP_STUDENT_PASSWORD: ${BOOTSTRAP_STUDENT_PASSWORD:-student123}
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-development-only-secret-change-me}
+      AUTH_TOKEN_TTL_SECONDS: ${AUTH_TOKEN_TTL_SECONDS:-1800}
+      AUTH_ALLOW_BASIC: ${AUTH_ALLOW_BASIC:-true}
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
+      OLLAMA_BASE_URL: ${OLLAMA_DOCKER_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-careharbor-qwen2.5-7b-ft:latest}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-ollama}
+      EMBEDDING_API_BASE_URL: ${EMBEDDING_API_BASE_URL:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_API_MODEL: ${EMBEDDING_API_MODEL:-}
+      EMBEDDING_EXTERNAL_REDACT_PII: ${EMBEDDING_EXTERNAL_REDACT_PII:-true}
+      FINETUNED_MODEL_NAME: ${FINETUNED_MODEL_NAME:-careharbor-qwen2.5-7b-ft:latest}
+      FINETUNED_MODEL_DIR: ${FINETUNED_MODEL_DIR:-models/careharbor-qwen2.5-7b-ft}
+      FINETUNED_MODEL_FILE: ${FINETUNED_MODEL_FILE:-careharbor-qwen2.5-7b-ft-q4_k_m.gguf}
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-embeddinggemma:latest}
+      OLLAMA_EMBEDDING_KEEP_ALIVE: ${OLLAMA_EMBEDDING_KEEP_ALIVE:-10m}
+      EMBEDDING_QUERY_INSTRUCTION: ${EMBEDDING_QUERY_INSTRUCTION:-Given a Chinese or English campus mental-health support question, retrieve relevant passages about counseling, safety, coping skills, privacy, or campus resources that answer the query.}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      DATABASE_URL: mysql+pymysql://careharbor:careharbor@mysql:3306/careharbor?charset=utf8mb4
+      REDIS_URL: redis://redis:6379/0
+      KNOWLEDGE_VECTOR_ENABLED: ${KNOWLEDGE_VECTOR_ENABLED:-true}
+      KNOWLEDGE_VECTOR_REQUIRED: ${KNOWLEDGE_VECTOR_REQUIRED:-false}
+      KNOWLEDGE_CONFIDENCE_ENABLED: ${KNOWLEDGE_CONFIDENCE_ENABLED:-false}
+      KNOWLEDGE_CONFIDENCE_FAIL_CLOSED: ${KNOWLEDGE_CONFIDENCE_FAIL_CLOSED:-true}
+      KNOWLEDGE_CONFIDENCE_CALIBRATION_PATH: ${KNOWLEDGE_CONFIDENCE_CALIBRATION_PATH:-app/rag_eval/retrieval-confidence-calibration.json}
+      KNOWLEDGE_CONFIDENCE_REFUSAL_MESSAGE: ${KNOWLEDGE_CONFIDENCE_REFUSAL_MESSAGE:-当前知识库没有可靠答案。}
+      KNOWLEDGE_RRF_K: ${KNOWLEDGE_RRF_K:-60}
+      KNOWLEDGE_ADAPTIVE_FUSION_ENABLED: ${KNOWLEDGE_ADAPTIVE_FUSION_ENABLED:-true}
+      KNOWLEDGE_BM25_CONFIDENCE_THRESHOLD: ${KNOWLEDGE_BM25_CONFIDENCE_THRESHOLD:-32.92211648372632}
+      KNOWLEDGE_LOW_CONFIDENCE_VECTOR_WEIGHT: ${KNOWLEDGE_LOW_CONFIDENCE_VECTOR_WEIGHT:-0.35}
+      EMBEDDING_TIMEOUT_SECONDS: ${EMBEDDING_TIMEOUT_SECONDS:-30}
+      EMBEDDING_HEALTHCHECK_TIMEOUT_SECONDS: ${EMBEDDING_HEALTHCHECK_TIMEOUT_SECONDS:-3}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
+      EMBEDDING_MAX_RETRIES: ${EMBEDDING_MAX_RETRIES:-2}
+      EMBEDDING_RETRY_BACKOFF_SECONDS: ${EMBEDDING_RETRY_BACKOFF_SECONDS:-0.5}
+      CHROMA_PERSIST_DIR: /app/data/chroma
+      CHROMA_SNAPSHOT_DIR: /app/data/chroma-snapshots
+      CHROMA_COLLECTION_NAME: ${CHROMA_COLLECTION_NAME:-careharbor_knowledge}
+      TOOL_QUEUE_ENABLED: ${TOOL_QUEUE_ENABLED:-true}
+      TOOL_QUEUE_EXCEL_WORKERS: ${TOOL_QUEUE_EXCEL_WORKERS:-1}
+      TOOL_QUEUE_EMAIL_WORKERS: ${TOOL_QUEUE_EMAIL_WORKERS:-2}
+      ALERT_EMAIL_DELIVERY_MODE: ${ALERT_EMAIL_DELIVERY_MODE:-log}
+      ALERT_EMAIL_RATE_LIMIT_PER_MINUTE: ${ALERT_EMAIL_RATE_LIMIT_PER_MINUTE:-30}
+      EXCEL_PATH: /app/data/careharbor-risk-ledger.xlsx
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models:ro
+
+volumes:
+  mysql-data:
+  redis-data:

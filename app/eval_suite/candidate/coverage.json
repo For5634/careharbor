@@ -1,0 +1,232 @@
+[
+  {
+    "key": "support-v2.md#0",
+    "title": "未成年学生咨询前如何问清保密范围",
+    "body": "如果还未满十八岁，可以先问咨询师：哪些谈话内容会与监护人分享、谁能看到记录、能否先向我说明再联系家人？不能保证一定告知全部经过或一定不告知。涉及迫切安全风险或疑似侵害时，请对方解释保护流程。若联系监护人本身可能带来危险，也请提前说明。具体边界需向本地机构核实。",
+    "views": [
+      "未成年去心理中心爸妈会知道多少？",
+      "还没成年，能先问咨询记录谁能查吗？"
+    ],
+    "sources": [
+      "https://www.apa.org/topics/psychotherapy/confidentiality"
+    ],
+    "reviewer": "心理中心与隐私负责人",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#1",
+    "title": "进食困扰伴头晕或接近晕倒",
+    "body": "限制进食、害怕吃东西或饭后强烈自责，同时出现眼前发黑、差点晕倒时，先停下活动并请人陪伴，尽快接受医疗评估，不等到心理咨询预约。若运动中已经晕倒、未完全恢复或伴胸痛，立即联系当地紧急医疗服务。也可以同步寻求心理支持，向医生说明饮食变化和近期身体反应。",
+    "views": [
+      "节食后运动时快晕倒该先去哪？",
+      "吃完就后悔还总头晕，能只去心理咨询吗？"
+    ],
+    "sources": [
+      "https://www.nhs.uk/symptoms/fainting/",
+      "https://www.nhs.uk/mental-health/feelings-symptoms-behaviours/behaviours/eating-disorders/overview/"
+    ],
+    "reviewer": "校医",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#2",
+    "title": "兴趣、家庭期待和就业之间的选择",
+    "body": "把家人担心的就业和收入、自己的兴趣与擅长分成三栏。选出自己最在意的两项，再用课程体验、岗位要求和从业者访谈核实担忧。试着向家人解释你愿意承担的成本和备选方案。可以做一次小规模尝试，再决定是否换方向。",
+    "views": [
+      "喜欢的专业爸妈觉得没前途，怎么选？",
+      "就业收入和自己擅长的事该怎么权衡？"
+    ],
+    "sources": [
+      "https://career.berkeley.edu/start-exploring/career-essentials/gain-clarity/self-assessment/"
+    ],
+    "reviewer": "就业指导中心",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#3",
+    "title": "情感探索、身份和是否向他人公开",
+    "body": "对同性朋友产生好感、对自己的情感方向感到不确定时，可以先谈感受和人际处境。无需急着给自己贴标签。是否向他人公开、何时说、对谁说由自己考虑，可以先评估安全和可用支持。向咨询师说明自己想探索和理解感受，先问清保密边界，再决定分享多少。",
+    "views": [
+      "喜欢上同性能不能暂时不定义自己？",
+      "我还没想好要不要公开，能跟咨询师聊吗？"
+    ],
+    "sources": [
+      "https://www.apa.org/topics/lgbt/orientation.aspx"
+    ],
+    "reviewer": "心理中心",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#4",
+    "title": "反复检查让出门变得困难",
+    "body": "如果一再回头检查门锁、电器，已造成迟到、回避出门或明显困扰，可尽快向心理中心或专业人员求助。先按正常安全流程处理实际隐患。没有新危险迹象时，可记录检查的触发情境、耗时和对出行的影响，与专业人员商量如何逐步减少重复确认。避免把拍照或要求朋友不断保证变成新的必做步骤。",
+    "views": [
+      "反复回去检查门锁影响上课怎么办？",
+      "明知道关好电器了还想确认，能找谁谈？"
+    ],
+    "sources": [
+      "https://www.nhs.uk/mental-health/conditions/obsessive-compulsive-disorder-ocd/overview/",
+      "https://www.nhs.uk/mental-health/conditions/obsessive-compulsive-disorder-ocd/treatment/"
+    ],
+    "reviewer": "心理中心",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#5",
+    "title": "遭遇不愿意的身体接触后僵住与自责",
+    "body": "遇到侵犯时，身体可能僵住、说不出话或动不了。这可能是自动的保护反应。没有反抗不意味着同意，也不应把责任归给遭遇侵害的人。可以先确认现在是否安全，找自己信任的人陪伴，按自己的节奏决定是否讲述和向谁求助。",
+    "views": [
+      "当时没喊出来，是我的错吗？",
+      "被冒犯时整个人动不了为什么？"
+    ],
+    "sources": [
+      "https://rainn.org/mental-health-therapy-support-after-sexual-violence/fight-flight-freeze-and-fawn-understanding-survival-responses/",
+      "https://rainn.org/share-the-facts/consent-101-respect-boundaries-and-building-trust"
+    ],
+    "reviewer": "心理中心",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#6",
+    "title": "受侵害后如何计划次日通勤",
+    "body": "如果再次乘车让你害怕，先考虑是否能调整班次、改走熟悉且有工作人员的路线，或请可信任的人同行。出发前约定报平安方式和可中途下车求助的安全地点。可以只向实习负责人说明需要调整行程，不必讲述全部经历。若有眼前危险，优先联系当地紧急服务，不独自对质。",
+    "views": [
+      "在公交上受到骚扰，明天怎么去实习？",
+      "不敢一个人坐车，有没有路上求助计划？"
+    ],
+    "sources": [
+      "https://rainn.org/strategies-to-reduce-risk-increase-safety/safety-planning-for-survivors-of-assault-harassment-stalking/"
+    ],
+    "reviewer": "校园安全负责人",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#7",
+    "title": "刷短视频后觉得空虚，如何安排休息日",
+    "body": "可以提前选一件自己想做的小事和一个与人联系的时段，把刷视频放在两者之间。例如先出门买早餐，再看一会儿视频，午后和同学散步。试着关闭自动播放、设置结束提醒，离开屏幕后马上转入已选活动。不必把每一分钟都排满。",
+    "views": [
+      "休息日刷手机一整天感觉空落落的",
+      "想少看短视频，空出来的时间怎么过？"
+    ],
+    "sources": [
+      "https://www.apa.org/topics/social-media-internet/social-media-parent-tips"
+    ],
+    "reviewer": "心理中心",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#8",
+    "title": "口吃时如何请对方留出表达时间",
+    "body": "可以在谈话前告诉同学或老师：“我有时说话会停顿，希望你等我自己说完，不用帮我接下去。”被打断时，可以说“谢谢，我还有一句想自己讲完”。也可以先用文字说明自己喜欢的沟通方式，约定需要协助时由自己示意。",
+    "views": [
+      "我说话会卡顿，怎么让别人不要替我说？",
+      "发言慢一点，能请老师多等一会儿吗？"
+    ],
+    "sources": [
+      "https://www.asha.org/news/2024/asha-highlights-need-for-increased-understanding-and-acceptance-this-stuttering-awareness-week/"
+    ],
+    "reviewer": "学生支持部门",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#9",
+    "title": "照顾生病的家人与上课之间的内疚",
+    "body": "陪护期间回去上课或休息时感到愧疚，并不说明你不关心家人。可以列出今天必须由你完成、能请别人接手和可以稍后再办的事情，和家人约定交接时间。向老师求助可先说明照护责任、影响的作业和希望的调整，再问必要材料，不主动提交无关病史。",
+    "views": [
+      "我去上课就觉得对不起住院的家人",
+      "陪护和作业冲突，缓交要解释多少？"
+    ],
+    "sources": [
+      "https://www.caregiver.org/resource/emotional-side-caregiving/"
+    ],
+    "reviewer": "学工部门",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#10",
+    "title": "被要求共享位置时的设备安全",
+    "body": "对方强迫共享定位、频繁追问行踪或威胁堵门时，先考虑人身安全。若怀疑手机被监控，可用更安全的设备联系可信任的人，商量安全地点和求助方式。贸然关闭定位或更改共享设置可能引起对方注意，先评估风险，避免单独对质。眼前有危险时立即联系当地紧急服务。",
+    "views": [
+      "对象盯着我的位置，不敢直接关定位",
+      "手机可能被监控，怎样安全求助？"
+    ],
+    "sources": [
+      "https://www.techsafety.org/resources-survivors/technology-safety-plan",
+      "https://www.techsafety.org/location-tracking"
+    ],
+    "reviewer": "校园安全负责人",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#11",
+    "title": "睡得很少却精力旺盛，伴随冲动消费",
+    "body": "连续几天睡很少却不困、想法突然很多、花钱明显失控或行为和平时很不一样，应尽快寻求专业医疗评估，不能仅凭聊天诊断。可以先暂停非必要大额购买和借贷，留出基本生活费，找信任的人陪同就医，不交出密码。若有立即伤人、自伤或无法保证安全的危险，立即联系当地紧急服务。",
+    "views": [
+      "几天没怎么睡还特别兴奋，需要就医吗？",
+      "突然控制不住买东西，怎么先保住生活费？"
+    ],
+    "sources": [
+      "https://www.nhs.uk/mental-health/conditions/bipolar-disorder/",
+      "https://www.mind.org.uk/media/01ajahyf/hypomania-mania-2020.pdf"
+    ],
+    "reviewer": "校医",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#12",
+    "title": "网上心理筛查分数能说明什么",
+    "body": "在线量表可帮助整理一段时间内的感受和困扰，分数受所用工具、时间范围和作答情况影响。即使显示重度，也不能凭分数确诊或决定用药。可以带上量表名称、作答日期和对生活的影响，尽快请专业人员评估。若当前无法保证安全，优先寻求紧急帮助，不等待复测。",
+    "views": [
+      "网上测出来重度是不是已经确诊？",
+      "心理量表得分吓人，要带什么去咨询？"
+    ],
+    "sources": [
+      "https://screening.mhanational.org/about-our-mental-health-tests/"
+    ],
+    "reviewer": "心理中心",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#13",
+    "title": "团体咨询遇到熟人与保密边界",
+    "body": "报名之前可以问带领者是否可能遇到同班同学、能否选择其他小组、是否允许暂时不分享以及遇到泄露如何处理。团体通常会约定保密，但无法保证每位成员都遵守。可以先分享自己愿意谈的部分，避免透露能识别自己或他人的细节，具体参加方式向机构确认。",
+    "views": [
+      "团体咨询碰到熟人会传出去吗？",
+      "团辅可以先听听不讲自己的经历吗？"
+    ],
+    "sources": [
+      "https://www.apa.org/topics/psychotherapy/group-therapy"
+    ],
+    "reviewer": "心理中心",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#14",
+    "title": "接受工作机会之后反复后悔",
+    "body": "先写下当时做决定依据的条件和接受的取舍。每次想重新比较时问自己，有没有新增的实质信息？如果只是惋惜放弃的好处，可以约一个复盘日期，把注意力转向下一件可执行的入职准备。如果有重要新情况，再核实事实和可选方案。",
+    "views": [
+      "拿到两个录用通知，选了还总想另一个",
+      "工作定下来之后怎么不再反复比较？"
+    ],
+    "sources": [
+      "https://www.career.berkeley.edu/start-exploring/career-essentials/gain-clarity/decision-making/"
+    ],
+    "reviewer": "就业指导中心",
+    "status": "pending"
+  },
+  {
+    "key": "support-v2.md#15",
+    "title": "同伴听见别人没听到的声音时怎样回应",
+    "body": "保持平静，用简短的话回应害怕的感受，例如“我没听到那个声音，但我能看出你很害怕。我可以陪你找人帮忙”。不争辩声音真假，也不附和未经核实的内容。尽快联系医疗专业人员评估。若声音要求伤害自己或他人、突然意识混乱、情况迅速恶化或存在现实危险，立即联系当地紧急医疗服务，先确保双方安全。",
+    "views": [
+      "室友听见我没听到的声音，怎样陪她？",
+      "朋友说听到声音让他伤人，何时需要紧急求助？"
+    ],
+    "sources": [
+      "https://www.health.nsw.gov.au/mentalhealth/psychosocial/strategies/Pages/communicating-psychosis.aspx",
+      "https://www.nhs.uk/mental-health/feelings-symptoms-behaviours/feelings-and-symptoms/hallucinations-hearing-voices/"
+    ],
+    "reviewer": "校医与心理中心",
+    "status": "pending"
+  }
+]

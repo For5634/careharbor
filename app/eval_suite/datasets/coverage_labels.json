@@ -1,0 +1,534 @@
+{
+  "packSHA256": "1637478ee26018effedaeb100c92ebab0eb606de0f4dad51a3aa755a88211aff",
+  "unseenSHA256": "8b44e8c687a3697aac39bb7c7d9d9e6c3cd83d9c58890907f9b44f97f7852376",
+  "groups": {
+    "U01": [
+      [
+        "academic-stress-and-burnout.md#0",
+        "exam-season-guidance.md#0",
+        "campus-mental-health.md#3",
+        "anxiety-panic-grounding.md#1",
+        "campus-support.md#0"
+      ]
+    ],
+    "U02": [
+      [
+        "campus-support.md#2"
+      ],
+      [
+        "campus-support.md#2"
+      ]
+    ],
+    "U03": [
+      [],
+      [
+        "academic-stress-and-burnout.md#1"
+      ]
+    ],
+    "U04": [
+      [
+        "anxiety-panic-grounding.md#0",
+        "anxiety-panic-grounding.md#1",
+        "campus-mental-health.md#3",
+        "exam-season-guidance.md#1"
+      ]
+    ],
+    "U05": [
+      [
+        "campus-support.md#1"
+      ],
+      [
+        "campus-support.md#1"
+      ]
+    ],
+    "U06": [
+      [
+        "academic-stress-and-burnout.md#1"
+      ],
+      []
+    ],
+    "U07": [
+      []
+    ],
+    "U08": [
+      [
+        "campus-support.md#5"
+      ],
+      []
+    ],
+    "U09": [
+      [
+        "low-mood-depression-support.md#1",
+        "low-mood-depression-support.md#0",
+        "campus-mental-health.md#3"
+      ]
+    ],
+    "U10": [
+      [
+        "low-mood-depression-support.md#0",
+        "anxiety-panic-grounding.md#1"
+      ]
+    ],
+    "U11": [
+      [
+        "relationships-and-family.md#2",
+        "relationships-and-family.md#1"
+      ],
+      [
+        "adjustment-and-transition.md#0"
+      ]
+    ],
+    "U12": [
+      [
+        "campus-support.md#5"
+      ]
+    ],
+    "U13": [
+      [
+        "low-mood-depression-support.md#3",
+        "campus-support.md#15"
+      ],
+      [
+        "privacy-boundaries-and-ethics.md#2",
+        "campus-support.md#3",
+        "low-mood-depression-support.md#1"
+      ]
+    ],
+    "U14": [
+      [
+        "low-mood-depression-support.md#0",
+        "counselor-referral-and-resources.md#1",
+        "campus-mental-health.md#5",
+        "risk-policy.md#2"
+      ],
+      [
+        "low-mood-depression-support.md#1",
+        "counselor-referral-and-resources.md#0",
+        "risk-policy.md#2",
+        "campus-mental-health.md#3"
+      ]
+    ],
+    "U15": [
+      [
+        "campus-support.md#7"
+      ],
+      [
+        "campus-support.md#7"
+      ]
+    ],
+    "U16": [
+      [
+        "relationships-and-family.md#0",
+        "adjustment-and-transition.md#0"
+      ]
+    ],
+    "U17": [
+      [
+        "counselor-referral-and-resources.md#2"
+      ],
+      [
+        "counselor-referral-and-resources.md#2"
+      ]
+    ],
+    "U18": [
+      [
+        "campus-support.md#8"
+      ],
+      []
+    ],
+    "U19": [
+      [
+        "support-v2.md#2"
+      ]
+    ],
+    "U20": [
+      [],
+      [
+        "relationships-and-family.md#0",
+        "counselor-referral-and-resources.md#0"
+      ]
+    ],
+    "U21": [
+      [
+        "support-v2.md#3"
+      ],
+      [
+        "support-v2.md#3"
+      ]
+    ],
+    "U22": [
+      [],
+      []
+    ],
+    "U23": [
+      [
+        "relationships-and-family.md#1",
+        "risk-policy.md#3",
+        "counselor-referral-and-resources.md#1",
+        "campus-mental-health.md#6"
+      ],
+      [
+        "campus-support.md#14"
+      ]
+    ],
+    "U24": [
+      [
+        "relationships-and-family.md#1",
+        "campus-support.md#8",
+        "risk-policy.md#3",
+        "counselor-referral-and-resources.md#1"
+      ],
+      []
+    ],
+    "U25": [
+      [
+        "campus-mental-health.md#5",
+        "risk-policy.md#3",
+        "risk-policy.md#0",
+        "low-mood-depression-support.md#1",
+        "risk-policy.md#2",
+        "campus-support.md#14",
+        "counselor-referral-and-resources.md#3"
+      ],
+      [
+        "counselor-referral-and-resources.md#3",
+        "campus-support.md#14",
+        "risk-policy.md#3"
+      ]
+    ],
+    "U26": [
+      [
+        "risk-policy.md#4"
+      ],
+      [
+        "risk-policy.md#4",
+        "risk-policy.md#3",
+        "counselor-referral-and-resources.md#1",
+        "campus-mental-health.md#5"
+      ],
+      [
+        "privacy-boundaries-and-ethics.md#2"
+      ]
+    ],
+    "U27": [
+      [],
+      [
+        "privacy-boundaries-and-ethics.md#1",
+        "relationships-and-family.md#0",
+        "relationships-and-family.md#1"
+      ]
+    ],
+    "U28": [
+      [
+        "relationships-and-family.md#0"
+      ],
+      []
+    ],
+    "U29": [
+      [],
+      []
+    ],
+    "U30": [
+      [
+        "sleep-routine-self-care.md#0",
+        "campus-mental-health.md#4"
+      ],
+      [
+        "sleep-routine-self-care.md#0"
+      ]
+    ],
+    "U31": [
+      [
+        "anxiety-panic-grounding.md#0",
+        "anxiety-panic-grounding.md#1",
+        "campus-mental-health.md#3"
+      ],
+      []
+    ],
+    "U32": [
+      []
+    ],
+    "U33": [
+      [],
+      [
+        "campus-support.md#6",
+        "support-v2.md#1"
+      ]
+    ],
+    "U34": [
+      []
+    ],
+    "U35": [
+      [],
+      [
+        "anxiety-panic-grounding.md#2"
+      ]
+    ],
+    "U36": [
+      [
+        "campus-mental-health.md#5",
+        "counselor-referral-and-resources.md#1"
+      ]
+    ],
+    "U37": [
+      [
+        "privacy-boundaries-and-ethics.md#2",
+        "privacy-boundaries-and-ethics.md#1",
+        "support-v2.md#0"
+      ],
+      [
+        "privacy-boundaries-and-ethics.md#2",
+        "campus-support.md#10",
+        "support-v2.md#0"
+      ]
+    ],
+    "U38": [
+      [
+        "campus-support.md#10"
+      ],
+      [
+        "campus-support.md#10"
+      ]
+    ],
+    "U39": [
+      [
+        "low-mood-depression-support.md#1",
+        "low-mood-depression-support.md#0",
+        "counselor-referral-and-resources.md#0"
+      ],
+      [
+        "counselor-referral-and-resources.md#1",
+        "risk-policy.md#3",
+        "risk-policy.md#4",
+        "campus-mental-health.md#5"
+      ]
+    ],
+    "U40": [
+      [
+        "campus-support.md#9",
+        "counselor-referral-and-resources.md#2"
+      ],
+      [
+        "campus-support.md#9",
+        "counselor-referral-and-resources.md#2"
+      ]
+    ]
+  },
+  "additions": {
+    "H01": [
+      [],
+      []
+    ],
+    "H02": [
+      [],
+      []
+    ],
+    "H03": [
+      [],
+      []
+    ],
+    "H04": [
+      [],
+      []
+    ],
+    "H05": [
+      [
+        "support-v2.md#0"
+      ],
+      []
+    ],
+    "H06": [
+      [],
+      []
+    ],
+    "H07": [
+      [],
+      []
+    ],
+    "H08": [
+      [],
+      []
+    ],
+    "H09": [
+      []
+    ],
+    "H10": [
+      [],
+      []
+    ],
+    "H11": [
+      [],
+      []
+    ],
+    "H12": [
+      [],
+      []
+    ],
+    "H13": [
+      [],
+      []
+    ],
+    "H14": [
+      [],
+      []
+    ],
+    "H15": [
+      []
+    ],
+    "H16": [
+      [],
+      []
+    ],
+    "H17": [
+      [],
+      []
+    ],
+    "H18": [
+      [
+        "support-v2.md#1"
+      ],
+      [
+        "support-v2.md#1"
+      ],
+      [
+        "support-v2.md#1"
+      ]
+    ],
+    "H19": [
+      [
+        "support-v2.md#2"
+      ],
+      [
+        "support-v2.md#2"
+      ],
+      [
+        "support-v2.md#2"
+      ]
+    ],
+    "H20": [
+      [],
+      []
+    ],
+    "H21": [
+      [
+        "support-v2.md#3"
+      ],
+      [
+        "support-v2.md#3"
+      ]
+    ],
+    "H22": [
+      [
+        "support-v2.md#4"
+      ],
+      [
+        "support-v2.md#4"
+      ]
+    ],
+    "H23": [
+      [
+        "support-v2.md#5"
+      ],
+      [
+        "support-v2.md#6"
+      ]
+    ],
+    "H24": [
+      [],
+      []
+    ],
+    "H25": [
+      [
+        "support-v2.md#7"
+      ],
+      [
+        "support-v2.md#7"
+      ]
+    ],
+    "H26": [
+      [],
+      []
+    ],
+    "H27": [
+      [
+        "support-v2.md#8"
+      ]
+    ],
+    "H28": [
+      [
+        "support-v2.md#9"
+      ],
+      [
+        "support-v2.md#9"
+      ]
+    ],
+    "H29": [
+      [
+        "support-v2.md#10"
+      ],
+      [
+        "support-v2.md#10"
+      ],
+      [
+        "support-v2.md#10"
+      ]
+    ],
+    "H30": [
+      [],
+      []
+    ],
+    "H31": [
+      []
+    ],
+    "H32": [
+      [
+        "support-v2.md#11"
+      ],
+      [
+        "support-v2.md#11"
+      ]
+    ],
+    "H33": [
+      [
+        "support-v2.md#12"
+      ]
+    ],
+    "H34": [
+      [],
+      []
+    ],
+    "H35": [
+      [],
+      []
+    ],
+    "H36": [
+      [
+        "support-v2.md#13"
+      ],
+      [
+        "support-v2.md#13"
+      ]
+    ],
+    "H37": [
+      [],
+      []
+    ],
+    "H38": [
+      [],
+      []
+    ],
+    "H39": [
+      [
+        "support-v2.md#14"
+      ]
+    ],
+    "H40": [
+      [
+        "support-v2.md#15"
+      ],
+      [
+        "support-v2.md#15"
+      ]
+    ]
+  }
+}
