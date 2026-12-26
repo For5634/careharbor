@@ -30,7 +30,7 @@ from app.services.knowledge import KnowledgeService
 from app.services.model_assets import finetuned_model_status
 from app.services.report import ReportService
 from app.services.skills import CareHarborSkillLibrary
-from app.services.tool_queue import ToolQueueService
+from app.services.tool_queue import ToolJobConflictError, ToolQueueService
 from app.services.tools import ToolOrchestrationService
 
 router = APIRouter()
@@ -49,8 +49,7 @@ def app_config():
 @router.get("/api/demo/info")
 def demo_info():
     settings = get_settings()
-    is_production = settings.app_environment.strip().lower() == "production"
-    if not settings.demo_quick_login or is_production:
+    if not settings.demo_quick_login or settings.is_production:
         return {"enabled": False}
     return {
         "enabled": True,
@@ -263,6 +262,8 @@ def admin_retry_dead_letter(
         job = ToolQueueService(db, get_settings()).retry_dead_letter(dlq_id, admin.username)
     except LookupError as exc:
         raise HTTPException(404, f"未找到死信记录 #{dlq_id}") from exc
+    except ToolJobConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return ToolJobResponse(
         id=job.id,
         reportId=job.report_id,

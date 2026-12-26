@@ -16,7 +16,7 @@ def create_schema() -> None:
 def seed_data(db: Session) -> None:
     settings = get_settings()
     users = db.query(UserAccount).all()
-    if settings.app_environment.strip().lower() in {"prod", "production"}:
+    if settings.is_production:
         _validate_runtime_security(settings)
         if not settings.tool_queue_enabled:
             raise RuntimeError("Production requires the durable tool queue")
@@ -41,7 +41,7 @@ def seed_data(db: Session) -> None:
         student.roles = {"ROLE_USER"}
         db.add_all([admin, student])
         db.commit()
-    elif not users and settings.app_environment.strip().lower() in {"prod", "production"}:
+    elif not users and settings.is_production:
         raise RuntimeError("Production database has no users and BOOTSTRAP_USERS_ENABLED=false")
 
     service = KnowledgeService(db, settings)
@@ -56,8 +56,7 @@ def seed_data(db: Session) -> None:
 def _validate_bootstrap_credentials(settings) -> None:
     if settings.bootstrap_admin_username == settings.bootstrap_student_username:
         raise RuntimeError("Bootstrap admin and student usernames must be different")
-    environment = settings.app_environment.strip().lower()
-    if environment not in {"prod", "production"}:
+    if not settings.is_production:
         return
     passwords = [settings.bootstrap_admin_password, settings.bootstrap_student_password]
     if any(value in {"admin123", "student123"} or len(value) < 12 for value in passwords):

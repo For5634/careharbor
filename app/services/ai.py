@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import threading
 import time
 from typing import Any, Iterable
 
@@ -14,6 +16,31 @@ from app.schemas.dtos import AiMessage
 logger = logging.getLogger(__name__)
 
 RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_ORIGINAL_HTTPX_POST = httpx.post
+_SYNC_CLIENT_LOCK = threading.Lock()
+_SYNC_HTTP_CLIENT: httpx.Client | None = None
+
+
+def get_sync_http_client() -> httpx.Client:
+    """Return a shared pooled httpx.Client for keep-alive reuse across sync LLM calls."""
+    global _SYNC_HTTP_CLIENT
+    if _SYNC_HTTP_CLIENT is None or _SYNC_HTTP_CLIENT.is_closed:
+        with _SYNC_CLIENT_LOCK:
+            if _SYNC_HTTP_CLIENT is None or _SYNC_HTTP_CLIENT.is_closed:
+                _SYNC_HTTP_CLIENT = httpx.Client(
+                    timeout=60.0,
+                    limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+                )
+    return _SYNC_HTTP_CLIENT
+
+
+def close_sync_http_client() -> None:
+    """Close the shared sync HTTP client cleanly on app shutdown."""
+    global _SYNC_HTTP_CLIENT
+    with _SYNC_CLIENT_LOCK:
+        if _SYNC_HTTP_CLIENT is not None and not _SYNC_HTTP_CLIENT.is_closed:
+            _SYNC_HTTP_CLIENT.close()
+        _SYNC_HTTP_CLIENT = None
 
 
 class PromptTemplates:
@@ -121,6 +148,22 @@ class AiClient:
     def _normalize_base_url(base_url: str) -> str:
         return (base_url or "").strip().rstrip("/")
 
+    def _retry_config(self) -> tuple[int, float]:
+        max_retries = max(0, int(getattr(self.settings, "ai_max_retries", 2)))
+        backoff = (
+            self.retry_backoff_seconds
+            if self.retry_backoff_seconds is not None
+            else float(getattr(self.settings, "ai_retry_backoff_seconds", 0.5))
+        )
+        return max_retries, max(0.0, backoff)
+
+    @staticmethod
+    def _sync_post(url: str, *, json: dict[str, Any], headers: dict[str, str] | None = None, timeout: float = 60.0):
+        # Honor monkeypatched httpx.post in unit tests while pooling connections in production.
+        if httpx.post is not _ORIGINAL_HTTPX_POST:
+            return httpx.post(url, headers=headers, json=json, timeout=timeout)
+        return get_sync_http_client().post(url, headers=headers, json=json, timeout=timeout)
+
     def _record_telemetry(
         self,
         provider: str,
@@ -185,23 +228,51 @@ class AiClient:
     def _ollama(self, messages: list[AiMessage], stream: bool) -> str:
         started_at = time.perf_counter()
         base_url = self._normalize_base_url(self.settings.ollama_base_url)
+        url = f"{base_url}/api/chat"
         payload = {
             "model": self.settings.ollama_model,
             "messages": [m.model_dump() for m in messages],
             "stream": stream,
             "options": {"temperature": self.settings.ai_temperature, "num_predict": self.settings.ai_max_tokens},
         }
-        response = httpx.post(f"{base_url}/api/chat", json=payload, timeout=60)
-        response.raise_for_status()
-        body = response.json()
-        content = (body.get("message") or {}).get("content", "")
-        raw_usage = {
-            key: body[key]
-            for key in ("prompt_eval_count", "eval_count")
-            if key in body
-        } or None
-        self._record_telemetry("ollama", self.settings.ollama_model, "complete", started_at, messages, content, raw_usage=raw_usage)
-        return content
+        max_retries, backoff = self._retry_config()
+        for attempt in range(max_retries + 1):
+            try:
+                response = self._sync_post(url, json=payload, timeout=60.0)
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                if attempt >= max_retries:
+                    raise
+                delay = backoff * (2 ** attempt)
+                logger.warning("Ollama request error (%s), retry %d/%d in %.2fs", type(exc).__name__, attempt + 1, max_retries, delay)
+                if delay > 0:
+                    time.sleep(delay)
+                continue
+            if response.status_code in RETRYABLE_STATUS_CODES and attempt < max_retries:
+                delay = backoff * (2 ** attempt)
+                logger.warning("Ollama returned HTTP %d, retry %d/%d in %.2fs", response.status_code, attempt + 1, max_retries, delay)
+                if delay > 0:
+                    time.sleep(delay)
+                continue
+            response.raise_for_status()
+            body = response.json()
+            content = (body.get("message") or {}).get("content", "")
+            raw_usage = {
+                key: body[key]
+                for key in ("prompt_eval_count", "eval_count")
+                if key in body
+            } or None
+            self._record_telemetry(
+                "ollama",
+                self.settings.ollama_model,
+                "complete",
+                started_at,
+                messages,
+                content,
+                raw_usage=raw_usage,
+                attempts=attempt + 1,
+            )
+            return content
+        raise RuntimeError("Ollama request failed after retries")  # pragma: no cover
 
     async def _ollama_stream(self, messages: list[AiMessage]):
         started_at = time.perf_counter()
@@ -255,20 +326,15 @@ class AiClient:
             "max_tokens": self.settings.ai_max_tokens,
             "stream": stream,
         }
-        max_retries = max(0, int(getattr(self.settings, "ai_max_retries", 2)))
-        backoff = (
-            self.retry_backoff_seconds
-            if self.retry_backoff_seconds is not None
-            else float(getattr(self.settings, "ai_retry_backoff_seconds", 0.5))
-        )
+        max_retries, backoff = self._retry_config()
 
         for attempt in range(max_retries + 1):
             try:
-                response = httpx.post(url, headers=headers, json=payload, timeout=60)
+                response = self._sync_post(url, headers=headers, json=payload, timeout=60.0)
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 if attempt >= max_retries:
                     raise
-                delay = max(0.0, backoff) * (2 ** attempt)
+                delay = backoff * (2 ** attempt)
                 logger.warning(
                     "OpenAI request error (%s), retry %d/%d in %.2fs",
                     type(exc).__name__,
@@ -281,7 +347,7 @@ class AiClient:
                 continue
 
             if response.status_code in RETRYABLE_STATUS_CODES and attempt < max_retries:
-                delay = max(0.0, backoff) * (2 ** attempt)
+                delay = backoff * (2 ** attempt)
                 logger.warning(
                     "OpenAI returned HTTP %d, retry %d/%d in %.2fs",
                     response.status_code,
@@ -325,31 +391,63 @@ class AiClient:
             "max_tokens": self.settings.ai_max_tokens,
             "stream": True,
         }
+        max_retries, backoff = self._retry_config()
         chunks: list[str] = []
         raw_usage: dict[str, Any] | None = None
+        attempts_used = 1
         try:
             async with httpx.AsyncClient(timeout=60) as client:
-                async with client.stream("POST", url, headers=headers, json=payload) as response:
-                    response.raise_for_status()
-                    async for line in response.aiter_lines():
-                        if not line.startswith("data: "):
-                            continue
-                        raw = line.removeprefix("data: ").strip()
-                        if not raw:
-                            continue
-                        if raw == "[DONE]":
+                for attempt in range(max_retries + 1):
+                    attempts_used = attempt + 1
+                    try:
+                        async with client.stream("POST", url, headers=headers, json=payload) as response:
+                            status_code = getattr(response, "status_code", 200)
+                            if status_code in RETRYABLE_STATUS_CODES and attempt < max_retries and not chunks:
+                                delay = backoff * (2 ** attempt)
+                                logger.warning(
+                                    "OpenAI stream returned HTTP %d before first token, retry %d/%d in %.2fs",
+                                    status_code,
+                                    attempt + 1,
+                                    max_retries,
+                                    delay,
+                                )
+                                if delay > 0:
+                                    await asyncio.sleep(delay)
+                                continue
+                            response.raise_for_status()
+                            async for line in response.aiter_lines():
+                                if not line.startswith("data: "):
+                                    continue
+                                raw = line.removeprefix("data: ").strip()
+                                if not raw:
+                                    continue
+                                if raw == "[DONE]":
+                                    break
+                                data = json.loads(raw)
+                                if isinstance(data.get("usage"), dict) and data["usage"]:
+                                    raw_usage = data["usage"]
+                                choices = data.get("choices") or []
+                                if not choices:
+                                    continue
+                                delta = choices[0].get("delta") or {}
+                                token = delta.get("content") or ""
+                                if token:
+                                    chunks.append(token)
+                                    yield token
                             break
-                        data = json.loads(raw)
-                        if isinstance(data.get("usage"), dict) and data["usage"]:
-                            raw_usage = data["usage"]
-                        choices = data.get("choices") or []
-                        if not choices:
-                            continue
-                        delta = choices[0].get("delta") or {}
-                        token = delta.get("content") or ""
-                        if token:
-                            chunks.append(token)
-                            yield token
+                    except (httpx.TimeoutException, httpx.TransportError) as exc:
+                        if chunks or attempt >= max_retries:
+                            raise
+                        delay = backoff * (2 ** attempt)
+                        logger.warning(
+                            "OpenAI stream connect error (%s) before first token, retry %d/%d in %.2fs",
+                            type(exc).__name__,
+                            attempt + 1,
+                            max_retries,
+                            delay,
+                        )
+                        if delay > 0:
+                            await asyncio.sleep(delay)
         finally:
             self._record_telemetry(
                 "openai",
@@ -359,6 +457,7 @@ class AiClient:
                 messages,
                 "".join(chunks),
                 raw_usage=raw_usage,
+                attempts=attempts_used,
             )
 
     def _mock(self, messages: list[AiMessage]) -> str:

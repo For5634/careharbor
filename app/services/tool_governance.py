@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.enums import RiskLevel, ToolJobKind
+from app.core.time import utcnow
 from app.models.entities import PsychologicalReport, ToolAuditRecord, ToolJob
 
 
@@ -100,7 +101,7 @@ class ToolGovernanceService:
         record.reason = reason or record.reason
         if payload is not None:
             record.payload = _json(payload)
-        record.updated_at = datetime.utcnow()
+        record.updated_at = utcnow()
         self.db.add(record)
         self.db.commit()
         return record

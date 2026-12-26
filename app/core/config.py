@@ -142,6 +142,10 @@ class Settings(BaseSettings):
     def project_root(self) -> Path:
         return Path(__file__).resolve().parents[2]
 
+    @property
+    def is_production(self) -> bool:
+        return self.app_environment.strip().lower() in {"prod", "production"}
+
 
 @lru_cache
 def get_settings() -> Settings:

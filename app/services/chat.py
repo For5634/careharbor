@@ -30,11 +30,13 @@ class ChatService:
     async def stream_chat(self, user: UserAccount, request: ChatRequest):
         emitted = False
         finished = False
+        harness_completed = False
         started_at = time.perf_counter()
         harness_ms = 0.0
         ttft_ms: float | None = None
         try:
             outcome = await run_in_threadpool(self.agent_harness.run, user, request)
+            harness_completed = True
             harness_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
             try:
                 # Queue-backed plans are already committed atomically with the
@@ -109,9 +111,9 @@ class ChatService:
                 ).model_dump(),
             )
         finally:
-            if not finished and hasattr(self.agent_harness, "interrupt"):
+            if not finished and harness_completed and hasattr(self.agent_harness, "interrupt"):
                 try:
-                    self.agent_harness.interrupt()
+                    await run_in_threadpool(self.agent_harness.interrupt)
                 except Exception:
                     logger.error("Failed to persist stream interruption")
 

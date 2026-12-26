@@ -5,10 +5,15 @@ const state = {
   modelName: "mock",
   activeTab: "cases",
   selectedTraceId: null,
+  reports: [],
   traces: [],
   cases: [],
+  reportRiskFilter: "ALL",
+  traceRiskFilter: "ALL",
   caseNotes: new Map()
 };
+
+const AUTO_LOAD_CASE_NOTES_LIMIT = 3;
 
 const els = {
   serviceState: document.querySelector("#serviceState"),
@@ -38,6 +43,7 @@ const els = {
   excelDownloadState: document.querySelector("#excelDownloadState"),
   casesSummary: document.querySelector("#casesSummary"),
   reportsSummary: document.querySelector("#reportsSummary"),
+  reportRiskFilters: document.querySelector("#reportRiskFilters"),
   cases: document.querySelector("#cases"),
   reports: document.querySelector("#reports"),
   conversationState: document.querySelector("#conversationState"),
@@ -46,6 +52,7 @@ const els = {
   agentCards: document.querySelector("#agentCards"),
   skillsGrid: document.querySelector("#skillsGrid"),
   tracesSummary: document.querySelector("#tracesSummary"),
+  traceRiskFilters: document.querySelector("#traceRiskFilters"),
   traceList: document.querySelector("#traceList"),
   traceDetailMeta: document.querySelector("#traceDetailMeta"),
   traceDetail: document.querySelector("#traceDetail"),
@@ -89,6 +96,9 @@ async function api(path, options = {}) {
   const headers = { ...(options.headers || {}), Authorization: authHeader() };
   const response = await fetch(path, { ...options, headers });
   if (!response.ok) {
+    if (response.status === 401) {
+      logout();
+    }
     let detail = "";
     try {
       const data = await response.json();
@@ -265,6 +275,7 @@ async function loadAdminDashboard() {
     dlqRes.json()
   ]);
 
+  state.reports = reports;
   state.cases = cases;
   state.traces = traces;
 
@@ -280,8 +291,6 @@ async function loadAdminDashboard() {
   els.tabBadgeTools.textContent = deadLetters.length > 0 ? `${jobs.length} · DLQ ${deadLetters.length}` : String(jobs.length);
 
   els.casesSummary.textContent = `${cases.length} 个个案`;
-  els.reportsSummary.textContent = `${reports.length} 条报告`;
-  els.tracesSummary.textContent = `${traces.length} 条 Trace`;
   els.jobsSummary.textContent = `${jobs.length} 个任务`;
   els.auditsSummary.textContent = `${audits.length} 条审计`;
 
@@ -301,7 +310,7 @@ function renderCases(cases) {
     els.cases.innerHTML = `<div class="empty small"><strong>暂无个案</strong><p>中高风险报告会自动创建风险个案。</p></div>`;
     return;
   }
-  for (const item of cases) {
+  cases.forEach((item, index) => {
     const card = document.createElement("article");
     card.className = `case-card risk-${(item.riskLevel || "low").toLowerCase()}`;
     card.dataset.caseId = String(item.id);
@@ -334,6 +343,8 @@ function renderCases(cases) {
     handoffPre.textContent = item.handoffSummary || "无交接摘要";
     handoffDetails.append(handoffSummary, handoffPre);
 
+    const shouldAutoLoad = index < AUTO_LOAD_CASE_NOTES_LIMIT || state.caseNotes.has(item.id);
+
     const actionRow = document.createElement("div");
     actionRow.className = "case-actions";
 
@@ -345,7 +356,7 @@ function renderCases(cases) {
     const refreshNotesBtn = document.createElement("button");
     refreshNotesBtn.type = "button";
     refreshNotesBtn.className = "ghost btn-sm";
-    refreshNotesBtn.textContent = "刷新跟进记录";
+    refreshNotesBtn.textContent = shouldAutoLoad ? "刷新跟进记录" : "加载跟进记录";
 
     const statusMsg = document.createElement("span");
     statusMsg.className = "hint";
@@ -359,7 +370,7 @@ function renderCases(cases) {
     notesTitle.textContent = "跟进记录（NOTES）";
     const notesList = document.createElement("div");
     notesList.className = "case-notes-list";
-    notesList.textContent = "正在加载跟进记录...";
+    notesList.textContent = shouldAutoLoad ? "正在加载跟进记录..." : "按需加载：点击上方「加载跟进记录」查看历史记录。";
     notesWrap.append(notesTitle, notesList);
 
     const noteForm = document.createElement("form");
@@ -392,7 +403,10 @@ function renderCases(cases) {
       }
     });
 
-    refreshNotesBtn.addEventListener("click", () => loadCaseNotes(item.id, notesList, statusMsg));
+    refreshNotesBtn.addEventListener("click", () => {
+      refreshNotesBtn.textContent = "刷新跟进记录";
+      loadCaseNotes(item.id, notesList, statusMsg);
+    });
 
     noteForm.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -408,6 +422,7 @@ function renderCases(cases) {
         });
         noteInput.value = "";
         statusMsg.textContent = "已新增跟进记录";
+        refreshNotesBtn.textContent = "刷新跟进记录";
         await loadCaseNotes(item.id, notesList, statusMsg);
       } catch (error) {
         statusMsg.textContent = `提交失败：${error.message}`;
@@ -418,8 +433,10 @@ function renderCases(cases) {
 
     card.append(head, meta, summary, handoffDetails, actionRow, notesWrap, noteForm);
     els.cases.append(card);
-    loadCaseNotes(item.id, notesList);
-  }
+    if (shouldAutoLoad) {
+      loadCaseNotes(item.id, notesList);
+    }
+  });
 }
 
 async function loadCaseNotes(caseId, container, feedbackEl = null) {
@@ -483,12 +500,15 @@ async function downloadExcelLedger() {
 }
 
 function renderReports(reports) {
+  const filter = state.reportRiskFilter;
+  const filtered = filter === "ALL" ? reports : reports.filter((item) => (item.riskLevel || "").toUpperCase() === filter);
+  els.reportsSummary.textContent = filter === "ALL" ? `${reports.length} 条报告` : `筛选 ${filter}：${filtered.length}/${reports.length} 条`;
   els.reports.innerHTML = "";
-  if (!reports.length) {
-    els.reports.innerHTML = `<div class="empty small"><strong>暂无报告</strong><p>学生咨询或风险场景会在这里沉淀记录。</p></div>`;
+  if (!filtered.length) {
+    els.reports.innerHTML = `<div class="empty small"><strong>暂无匹配报告</strong><p>当前筛选条件下没有报告记录。</p></div>`;
     return;
   }
-  for (const item of reports) {
+  for (const item of filtered) {
     const card = document.createElement("button");
     card.type = "button";
     card.className = `report risk-${(item.riskLevel || "low").toLowerCase()}`;
@@ -585,15 +605,18 @@ function traceHasSafetyOverride(trace) {
 }
 
 function renderTraces(traces) {
+  const filter = state.traceRiskFilter;
+  const filtered = filter === "ALL" ? traces : traces.filter((item) => (item.riskLevel || "").toUpperCase() === filter);
+  els.tracesSummary.textContent = filter === "ALL" ? `${traces.length} 条 Trace` : `筛选 ${filter}：${filtered.length}/${traces.length} 条`;
   els.traceList.innerHTML = "";
-  if (!traces.length) {
-    els.traceList.innerHTML = `<div class="empty small"><strong>暂无 Agent Trace</strong><p>学生端发起对话后，每轮协作轨迹会自动落库。</p></div>`;
-    els.traceDetail.innerHTML = `<div class="empty small"><strong>暂无回放数据</strong><p>等待学生端产生对话 Trace。</p></div>`;
+  if (!filtered.length) {
+    els.traceList.innerHTML = `<div class="empty small"><strong>暂无匹配 Trace</strong><p>当前筛选条件下没有 Agent Trace 记录。</p></div>`;
+    els.traceDetail.innerHTML = `<div class="empty small"><strong>暂无回放数据</strong><p>可切换其他风险等级筛选或等待新对话产生。</p></div>`;
     els.traceDetailMeta.textContent = "无记录";
     return;
   }
 
-  for (const trace of traces) {
+  for (const trace of filtered) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `trace-item risk-${(trace.riskLevel || "low").toLowerCase()}`;
@@ -633,7 +656,7 @@ function renderTraces(traces) {
     els.traceList.append(btn);
   }
 
-  const targetId = traces.some((t) => t.id === state.selectedTraceId) ? state.selectedTraceId : traces[0].id;
+  const targetId = filtered.some((t) => t.id === state.selectedTraceId) ? state.selectedTraceId : filtered[0].id;
   selectTrace(targetId);
 }
 
@@ -1086,9 +1109,30 @@ function logout() {
   window.location.assign("/");
 }
 
+function bindRiskFilterBar(container, onChange) {
+  if (!container) return;
+  container.addEventListener("click", (event) => {
+    const button = event.target.closest(".filter-pill");
+    if (!button) return;
+    const risk = button.dataset.risk || "ALL";
+    for (const pill of container.querySelectorAll(".filter-pill")) {
+      pill.classList.toggle("active", pill === button);
+    }
+    onChange(risk);
+  });
+}
+
 for (const btn of els.tabButtons) {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 }
+bindRiskFilterBar(els.reportRiskFilters, (risk) => {
+  state.reportRiskFilter = risk;
+  renderReports(state.reports);
+});
+bindRiskFilterBar(els.traceRiskFilters, (risk) => {
+  state.traceRiskFilter = risk;
+  renderTraces(state.traces);
+});
 els.switchAccount.addEventListener("click", logout);
 els.refreshAdmin.addEventListener("click", () => {
   loadAgentStatus();

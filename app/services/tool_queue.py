@@ -7,19 +7,24 @@ import uuid
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.database import SessionLocal
 from app.core.enums import RiskLevel, ToolJobKind, ToolJobStatus, ToolStatus
+from app.core.time import utcnow
 from app.models.entities import AlertRecord, DeadLetterRecord, ExcelRecord, PsychologicalReport, ToolJob
 from app.services.tool_governance import ToolGovernanceService
 from app.services.tools import ToolOrchestrationService
 
 
 logger = logging.getLogger(__name__)
+
+
+class ToolJobConflictError(RuntimeError):
+    """Raised when a dead-letter retry conflicts with live or unrecoverable job state."""
 
 
 class ToolQueueService:
@@ -62,7 +67,7 @@ class ToolQueueService:
                 ~AlertRecord.message.contains("deliveryMode=log")).first()
             if not delivered:
                 existing.status = ToolJobStatus.PENDING.value
-                existing.run_after = datetime.utcnow()
+                existing.run_after = utcnow()
                 existing.attempts = 0
                 existing.depends_on_job_id = depends_on_job_id
         if existing is not None:
@@ -74,7 +79,7 @@ class ToolQueueService:
             attempts=0,
             max_attempts=self.settings.tool_queue_max_attempts,
             depends_on_job_id=depends_on_job_id,
-            run_after=datetime.utcnow(),
+            run_after=utcnow(),
             last_error="",
         )
         self.db.add(job)
@@ -87,11 +92,25 @@ class ToolQueueService:
         dead_letter = self.db.get(DeadLetterRecord, dlq_id)
         if dead_letter is None:
             raise LookupError(f"dead letter {dlq_id} not found")
-        now = datetime.utcnow()
+        now = utcnow()
         job = self.db.get(ToolJob, dead_letter.job_id) if dead_letter.job_id else None
         if job is not None:
+            if job.status in {
+                ToolJobStatus.PENDING.value,
+                ToolJobStatus.RUNNING.value,
+                ToolJobStatus.SUCCESS.value,
+                ToolStatus.SIMULATED.value,
+            }:
+                raise ToolJobConflictError(f"关联任务 #{job.id} 当前状态为 {job.status}，不允许重复重试")
+            if job.depends_on_job_id:
+                dependency = self.db.get(ToolJob, job.depends_on_job_id)
+                if dependency is None or dependency.status == ToolJobStatus.DEAD.value:
+                    raise ToolJobConflictError(
+                        f"前置依赖任务 #{job.depends_on_job_id} 仍处于死信或缺失状态，请先重试前置任务"
+                    )
             job.status = ToolJobStatus.PENDING.value
             job.attempts = 0
+            job.created_at = now
             job.run_after = now
             job.last_error = ""
             job.updated_at = now
@@ -202,7 +221,7 @@ class ToolQueueWorker:
     def _dispatch_once(self) -> None:
         db = SessionLocal()
         try:
-            now = datetime.utcnow()
+            now = utcnow()
             candidates = (
                 db.query(ToolJob.id, ToolJob.kind)
                 .filter(ToolJob.status == ToolJobStatus.PENDING.value, ToolJob.run_after <= now)
@@ -225,7 +244,7 @@ class ToolQueueWorker:
     def _claim(db: Session, job_id: int, owner: str) -> bool:
         # While RUNNING, run_after is the lease expiry. last_error holds
         # an opaque ownership marker so existing installations need no DDL.
-        now = datetime.utcnow()
+        now = utcnow()
         changed = db.query(ToolJob).filter(
             ToolJob.id == job_id, ToolJob.status == ToolJobStatus.PENDING.value,
             ToolJob.run_after <= now,
@@ -238,7 +257,7 @@ class ToolQueueWorker:
     def _run_job(self, job_id: int, owner: str) -> None:
         db = SessionLocal()
         try:
-            now = datetime.utcnow()
+            now = utcnow()
             active = db.query(ToolJob).filter(
                 ToolJob.id == job_id, ToolJob.status == ToolJobStatus.RUNNING.value,
                 ToolJob.last_error == owner, ToolJob.run_after > now,
@@ -249,7 +268,7 @@ class ToolQueueWorker:
             if not self._dependency_ready(db, job):
                 dependency = db.get(ToolJob, job.depends_on_job_id) if job.depends_on_job_id else None
                 if ((job.depends_on_job_id and (not dependency or dependency.status == ToolJobStatus.DEAD.value))
-                        or datetime.utcnow() - job.created_at >= timedelta(minutes=10)):
+                        or utcnow() - job.created_at >= timedelta(minutes=10)):
                     self._fail_or_dead_letter(db, job_id, RuntimeError("dependency failed or expired"), terminal=True)
                     return
                 self._requeue(db, job, self._dependency_wait_reason(job), 2.0)
@@ -260,7 +279,7 @@ class ToolQueueWorker:
                     self._requeue(db, job, "邮件预警限流中，稍后重试", retry_after)
                     return
             job.attempts += 1
-            job.updated_at = datetime.utcnow()
+            job.updated_at = utcnow()
             db.add(job)
             db.commit()
             result = self._execute(db, job)
@@ -270,7 +289,7 @@ class ToolQueueWorker:
                 return
             job.status = result or ToolJobStatus.SUCCESS.value
             job.last_error = ""
-            job.updated_at = datetime.utcnow()
+            job.updated_at = utcnow()
             db.add(job)
             db.commit()
         except Exception as exc:
@@ -347,10 +366,11 @@ class ToolQueueWorker:
         return "等待 Excel 台账写入成功后再发送预警"
 
     def _requeue(self, db: Session, job: ToolJob, reason: str, delay_seconds: float) -> None:
+        now = utcnow()
         job.status = ToolJobStatus.PENDING.value
         job.last_error = reason
-        job.run_after = datetime.utcnow() + timedelta(seconds=max(1.0, delay_seconds))
-        job.updated_at = datetime.utcnow()
+        job.run_after = now + timedelta(seconds=max(1.0, delay_seconds))
+        job.updated_at = now
         db.add(job)
         db.commit()
 
@@ -358,9 +378,10 @@ class ToolQueueWorker:
         job = db.get(ToolJob, job_id)
         if job is None:
             return
+        now = utcnow()
         message = f"{type(exc).__name__}: {exc}"
         job.last_error = message
-        job.updated_at = datetime.utcnow()
+        job.updated_at = now
         if terminal or job.attempts >= job.max_attempts:
             job.status = ToolJobStatus.DEAD.value
             db.add(
@@ -377,14 +398,14 @@ class ToolQueueWorker:
             )
         else:
             job.status = ToolJobStatus.PENDING.value
-            job.run_after = datetime.utcnow() + timedelta(seconds=self.settings.tool_queue_retry_delay_seconds * max(1, job.attempts))
+            job.run_after = now + timedelta(seconds=self.settings.tool_queue_retry_delay_seconds * max(1, job.attempts))
         db.add(job)
         db.commit()
 
     def _recover_running_jobs(self) -> None:
         db = SessionLocal()
         try:
-            now = datetime.utcnow()
+            now = utcnow()
             db.query(ToolJob).filter(
                 ToolJob.status == ToolJobStatus.RUNNING.value, ToolJob.run_after <= now,
             ).update(dict(status=ToolJobStatus.PENDING.value, last_error="Expired lease",

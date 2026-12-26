@@ -113,6 +113,12 @@
               </div>
               <span id="reportsSummary" class="hint">点击任意报告审阅会话</span>
             </div>
+            <div id="reportRiskFilters" class="filter-bar" role="group" aria-label="按风险等级筛选报告">
+              <button type="button" class="filter-pill active" data-risk="ALL">全部</button>
+              <button type="button" class="filter-pill" data-risk="HIGH">HIGH</button>
+              <button type="button" class="filter-pill" data-risk="MEDIUM">MEDIUM</button>
+              <button type="button" class="filter-pill" data-risk="LOW">LOW</button>
+            </div>
             <div id="reports" class="reports"></div>
           </section>
 
@@ -160,6 +166,12 @@
               <h2>Agent 运行 Trace 列表</h2>
             </div>
             <span id="tracesSummary" class="hint">0 条记录</span>
+          </div>
+          <div id="traceRiskFilters" class="filter-bar" role="group" aria-label="按风险等级筛选 Trace">
+            <button type="button" class="filter-pill active" data-risk="ALL">全部</button>
+            <button type="button" class="filter-pill" data-risk="HIGH">HIGH</button>
+            <button type="button" class="filter-pill" data-risk="MEDIUM">MEDIUM</button>
+            <button type="button" class="filter-pill" data-risk="LOW">LOW</button>
           </div>
           <div id="traceList" class="trace-list"></div>
         </section>

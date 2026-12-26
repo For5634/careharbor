@@ -8,6 +8,7 @@ from importlib import import_module
 from typing import Protocol
 
 from app.core.config import Settings
+from app.core.time import utcnow
 from app.models.entities import ChatMessage
 from app.schemas.dtos import AiMessage
 from app.services.privacy import PrivacySanitizer
@@ -109,7 +110,7 @@ class RedisShortTermMemoryStore:
             {
                 "role": role.lower(),
                 "content": self.privacy.sanitize(content),
-                "createdAt": datetime.utcnow().isoformat(),
+                "createdAt": utcnow().isoformat(),
             },
             ensure_ascii=False,
         )

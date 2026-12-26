@@ -196,7 +196,7 @@ class ChromaKnowledgeStore:
             return None
         snapshot_root = self._resolve_path(self.settings.chroma_snapshot_dir)
         snapshot_root.mkdir(parents=True, exist_ok=True)
-        destination = snapshot_root / datetime.utcnow().strftime("%Y%m%d-%H%M%S-%f")
+        destination = snapshot_root / datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
         shutil.copytree(self.persist_dir, destination)
         self._prune_snapshots(snapshot_root)
         return str(destination)

@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -7,6 +8,7 @@ from app.api.routes import router
 from app.core.bootstrap import create_schema, seed_data
 from app.core.config import get_settings
 from app.core.database import SessionLocal
+from app.services.ai import close_sync_http_client
 from app.services.tool_queue import get_tool_queue_worker
 
 
@@ -34,18 +36,8 @@ class KnowledgeBodyLimit:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="CareHarbor Python", version="0.1.0")
-
-    @app.middleware("http")
-    async def no_cache_frontend_assets(request, call_next):
-        response = await call_next(request)
-        path = request.url.path
-        if path == "/" or path.endswith((".html", ".js", ".css")):
-            response.headers["Cache-Control"] = "no-store"
-        return response
-
-    @app.on_event("startup")
-    def startup() -> None:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
         create_schema()
         db = SessionLocal()
         try:
@@ -55,12 +47,23 @@ def create_app() -> FastAPI:
         worker = get_tool_queue_worker(get_settings())
         worker.start()
         app.state.tool_queue_worker = worker
+        try:
+            yield
+        finally:
+            worker = getattr(app.state, "tool_queue_worker", None)
+            if worker is not None:
+                worker.stop()
+            close_sync_http_client()
 
-    @app.on_event("shutdown")
-    def shutdown() -> None:
-        worker = getattr(app.state, "tool_queue_worker", None)
-        if worker is not None:
-            worker.stop()
+    app = FastAPI(title="CareHarbor Python", version="0.1.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def no_cache_frontend_assets(request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if path == "/" or path.endswith((".html", ".js", ".css")):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     app.add_middleware(KnowledgeBodyLimit)
     app.include_router(router)

@@ -14,7 +14,9 @@ class ReportService:
         query = self.db.query(PsychologicalReport).order_by(PsychologicalReport.created_at.desc())
         if user_id is not None:
             query = query.filter(PsychologicalReport.user_id == user_id)
-        return [self._report_response(item) for item in query.limit(100).all()]
+        rows = query.limit(100).all()
+        users, sessions = self._preload_users_and_sessions(rows)
+        return [self._report_response(item, users.get(item.user_id), sessions.get(item.session_id)) for item in rows]
 
     def excel_records(self) -> list[ToolRecordResponse]:
         rows = self.db.query(ExcelRecord).order_by(ExcelRecord.created_at.desc()).limit(100).all()
@@ -100,10 +102,11 @@ class ReportService:
 
     def agent_run_traces(self) -> list[AgentRunTraceResponse]:
         rows = self.db.query(AgentRunTrace).order_by(AgentRunTrace.created_at.desc()).limit(100).all()
+        users, sessions = self._preload_users_and_sessions(rows)
         responses = []
         for row in rows:
-            user = self.db.get(UserAccount, row.user_id)
-            session = self.db.get(ChatSession, row.session_id)
+            user = users.get(row.user_id)
+            session = sessions.get(row.session_id)
             responses.append(
                 AgentRunTraceResponse(
                     id=row.id,
@@ -154,9 +157,33 @@ class ReportService:
             messages=[ConversationMessageResponse(role=row.role, content=row.content, createdAt=row.created_at) for row in rows],
         )
 
-    def _report_response(self, report: PsychologicalReport) -> ReportResponse:
-        user = self.db.get(UserAccount, report.user_id)
-        session = self.db.get(ChatSession, report.session_id)
+    def _preload_users_and_sessions(self, rows) -> tuple[dict[int, UserAccount], dict[int, ChatSession]]:
+        if not rows:
+            return {}, {}
+        user_ids = {row.user_id for row in rows if row.user_id is not None}
+        session_ids = {row.session_id for row in rows if row.session_id is not None}
+        users = (
+            {u.id: u for u in self.db.query(UserAccount).filter(UserAccount.id.in_(user_ids)).all()}
+            if user_ids
+            else {}
+        )
+        sessions = (
+            {s.id: s for s in self.db.query(ChatSession).filter(ChatSession.id.in_(session_ids)).all()}
+            if session_ids
+            else {}
+        )
+        return users, sessions
+
+    def _report_response(
+        self,
+        report: PsychologicalReport,
+        user: UserAccount | None = None,
+        session: ChatSession | None = None,
+    ) -> ReportResponse:
+        if user is None and report.user_id is not None:
+            user = self.db.get(UserAccount, report.user_id)
+        if session is None and report.session_id is not None:
+            session = self.db.get(ChatSession, report.session_id)
         return ReportResponse(
             id=report.id,
             sessionId=session.public_id if session else "",

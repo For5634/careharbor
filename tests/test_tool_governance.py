@@ -1,5 +1,4 @@
 import unittest
-from datetime import datetime
 from types import SimpleNamespace
 
 from sqlalchemy import create_engine
@@ -7,6 +6,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.enums import RiskLevel, ToolJobKind
 from app.core.database import Base
+from app.core.time import utcnow
 from app.models.entities import PsychologicalReport, ToolAuditRecord, ToolJob
 from app.services.tool_governance import ToolPolicyRegistry
 from app.services.tool_queue import ToolQueueWorker
@@ -63,7 +63,7 @@ class ToolGovernanceTests(unittest.TestCase):
                 status="RUNNING",
                 attempts=1,
                 max_attempts=3,
-                run_after=datetime.utcnow(),
+                run_after=utcnow(),
             )
             db.add(job)
             db.commit()

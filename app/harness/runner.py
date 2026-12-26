@@ -8,7 +8,7 @@ import sys
 import traceback
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -469,7 +469,7 @@ def run_rag_harness(context: HarnessContext) -> dict:
             expect(metrics["hitRate"] >= 0.75, f"RAG hitRate below threshold: {metrics['hitRate']:.3f}")
             expect(metrics["mrr"] >= 0.60, f"RAG MRR below threshold: {metrics['mrr']:.3f}")
             expect(metrics["ndcgAtK"] >= 0.55, f"RAG NDCG below threshold: {metrics['ndcgAtK']:.3f}")
-        report = {"createdAt": datetime.utcnow().isoformat(), "metrics": metrics, "results": results}
+        report = {"createdAt": datetime.now(timezone.utc).isoformat(), "metrics": metrics, "results": results}
         output = context.target_dir / "rag-eval-report.json"
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         return metrics | {"report": str(output)}
@@ -676,7 +676,7 @@ def expect(condition: bool, message: str) -> None:
 
 def write_report(context: HarnessContext, results: list[CheckResult]) -> dict:
     report = {
-        "createdAt": datetime.utcnow().isoformat(),
+        "createdAt": datetime.now(timezone.utc).isoformat(),
         "environment": {
             "databaseUrl": context.settings.database_url,
             "aiProvider": context.settings.ai_provider,

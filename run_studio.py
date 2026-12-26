@@ -31,7 +31,7 @@ def configure_studio_env(
     resolved_data.mkdir(parents=True, exist_ok=True)
 
     app_env = target.setdefault("APP_ENVIRONMENT", "development").strip().lower()
-    if app_env != "production":
+    if app_env not in {"prod", "production"}:
         target.setdefault("DEMO_QUICK_LOGIN", "true")
     else:
         target["DEMO_QUICK_LOGIN"] = "false"

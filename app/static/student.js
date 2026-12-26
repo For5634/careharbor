@@ -133,6 +133,18 @@ function parseSse(buffer, onEvent) {
   return rest;
 }
 
+function createRequestId() {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 async function sendMessage(event) {
   event.preventDefault();
   if (state.sending) return;
@@ -154,7 +166,7 @@ async function sendMessage(event) {
     const response = await api("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId: state.sessionId, message, requestId: globalThis.crypto?.randomUUID?.() })
+      body: JSON.stringify({ sessionId: state.sessionId, message, requestId: createRequestId() })
     });
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
