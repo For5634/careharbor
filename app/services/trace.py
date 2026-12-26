@@ -36,8 +36,8 @@ class AgentTraceService:
             sanitized_input=sanitized_input,
             memory_brief=memory_brief,
             agent_steps_json=_json(_agent_steps_with_collaboration(agent_run)),
-            retrieved_knowledge_json=_json(agent_run.retrieved_knowledge),
-            response_messages_json=_json(agent_run.response_messages),
+            retrieved_knowledge_json=_json(_compact_retrieved_knowledge(agent_run.retrieved_knowledge)),
+            response_messages_json=_json(_compact_messages(agent_run.response_messages)),
             assessment_json=_json(agent_run.assessment or {}),
         )
         self.db.add(trace)
@@ -50,6 +50,75 @@ def _json(value: Any) -> str:
     return json.dumps(_to_jsonable(value), ensure_ascii=False, default=str)
 
 
+def _clip_str(value: Any, limit: int) -> str:
+    text = str(value or "")
+    if len(text) <= limit:
+        return text
+    return text[: max(0, limit - 3)] + "..."
+
+
+def _compact_retrieved_knowledge(items: list[Any]) -> list[dict[str, Any]]:
+    compacted = []
+    for item in items or []:
+        data = _to_jsonable(item)
+        if isinstance(data, dict):
+            data = dict(data)
+            if "content" in data:
+                data["content"] = _clip_str(data["content"], 2000)
+            compacted.append(data)
+    return compacted
+
+
+def _compact_messages(messages: list[Any]) -> list[dict[str, Any]]:
+    compacted = []
+    for message in (messages or [])[-24:]:
+        data = _to_jsonable(message)
+        if isinstance(data, dict):
+            data = dict(data)
+            if "content" in data:
+                data["content"] = _clip_str(data["content"], 4000)
+            compacted.append(data)
+    return compacted
+
+
+def _compact_artifact_payload(payload: Any) -> Any:
+    """Avoid 3-4x duplication of large RAG chunks, skills, and prompt arrays inside agent_steps_json."""
+    if not isinstance(payload, dict):
+        return _to_jsonable(payload)
+    summary: dict[str, Any] = {}
+    for key, value in payload.items():
+        if key == "retrievedKnowledge" and isinstance(value, (list, tuple)):
+            sources = []
+            for item in value[:5]:
+                src = getattr(item, "source", None) if not isinstance(item, dict) else item.get("source")
+                if src:
+                    sources.append(str(src))
+            summary["retrievedKnowledgeCount"] = len(value)
+            summary["retrievedSources"] = sources
+        elif key == "messages" and isinstance(value, (list, tuple)):
+            total_chars = sum(
+                len(str(getattr(m, "content", "") if not isinstance(m, dict) else m.get("content", "")))
+                for m in value
+            )
+            summary["messageCount"] = len(value)
+            summary["messageChars"] = total_chars
+        elif key == "modelHistory" and isinstance(value, (list, tuple)):
+            summary["modelHistoryCount"] = len(value)
+        elif key == "skillContext" and isinstance(value, str):
+            summary["skillContextChars"] = len(value)
+            if value:
+                summary["skillContextPreview"] = _clip_str(value, 240)
+        elif key == "memoryBrief" and isinstance(value, str):
+            summary[key] = _clip_str(value, 600)
+        else:
+            raw = _to_jsonable(value)
+            if isinstance(raw, str):
+                summary[key] = _clip_str(raw, 800)
+            else:
+                summary[key] = raw
+    return summary
+
+
 def _agent_steps_with_collaboration(agent_run: AgentRunResult) -> list[Any]:
     entries: list[Any] = [*agent_run.steps]
     entries.extend(
@@ -59,7 +128,7 @@ def _agent_steps_with_collaboration(agent_run: AgentRunResult) -> list[Any]:
             "actor": event.actor,
             "taskId": event.task_id,
             "artifactId": event.artifact_id,
-            "message": event.message,
+            "message": _clip_str(event.message, 400),
             "metadata": event.metadata,
         }
         for event in agent_run.collaboration_events
@@ -87,7 +156,7 @@ def _agent_steps_with_collaboration(agent_run: AgentRunResult) -> list[Any]:
             "confidence": artifact.confidence,
             "taskId": artifact.task_id,
             "metadata": artifact.metadata,
-            "payload": artifact.payload,
+            "payload": _compact_artifact_payload(artifact.payload),
         }
         for artifact in agent_run.collaboration_artifacts
     )

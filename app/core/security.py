@@ -1,10 +1,12 @@
 import base64
+from collections import deque
 import hashlib
 import hmac
 import json
 import logging
 import re
 import secrets
+import threading
 import time
 from typing import Annotated
 
@@ -22,6 +24,83 @@ SCRYPT_R = 8
 SCRYPT_P = 5
 SCRYPT_DKLEN = 32
 SCRYPT_MAXMEM = 64 * 1024 * 1024
+
+
+class AuthRateLimiter:
+    """Sliding-window limiter for failed password/Basic auth attempts."""
+
+    def __init__(self, *, window_seconds: float = 60.0, max_per_account: int = 12, max_per_ip: int = 40):
+        self.window_seconds = window_seconds
+        self.max_per_account = max_per_account
+        self.max_per_ip = max_per_ip
+        self._lock = threading.Lock()
+        self._buckets: dict[str, deque[float]] = {}
+
+    def _prune(self, bucket: deque[float], now: float) -> None:
+        cutoff = now - self.window_seconds
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+
+    def check(self, client_ip: str, username: str) -> None:
+        now = time.monotonic()
+        ip_key = f"ip:{client_ip or 'unknown'}"
+        acct_key = f"acct:{client_ip or 'unknown'}:{(username or '').strip().lower()}"
+        with self._lock:
+            for key, limit in ((acct_key, self.max_per_account), (ip_key, self.max_per_ip)):
+                bucket = self._buckets.get(key)
+                if not bucket:
+                    continue
+                self._prune(bucket, now)
+                if not bucket:
+                    self._buckets.pop(key, None)
+                    continue
+                if len(bucket) >= limit:
+                    retry_after = max(1, int(self.window_seconds - (now - bucket[0])) + 1)
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail="认证失败次数过多，请稍后再试",
+                        headers={"Retry-After": str(retry_after)},
+                    )
+
+    def record_failure(self, client_ip: str, username: str) -> None:
+        now = time.monotonic()
+        ip_key = f"ip:{client_ip or 'unknown'}"
+        acct_key = f"acct:{client_ip or 'unknown'}:{(username or '').strip().lower()}"
+        with self._lock:
+            for key in (acct_key, ip_key):
+                bucket = self._buckets.setdefault(key, deque())
+                self._prune(bucket, now)
+                bucket.append(now)
+            if len(self._buckets) > 4096:
+                for key in list(self._buckets.keys())[:1024]:
+                    bucket = self._buckets.get(key)
+                    if bucket is not None:
+                        self._prune(bucket, now)
+                        if not bucket:
+                            self._buckets.pop(key, None)
+
+    def record_success(self, client_ip: str, username: str) -> None:
+        acct_key = f"acct:{client_ip or 'unknown'}:{(username or '').strip().lower()}"
+        with self._lock:
+            self._buckets.pop(acct_key, None)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._buckets.clear()
+
+
+_AUTH_RATE_LIMITER = AuthRateLimiter()
+
+
+def reset_auth_rate_limiter() -> None:
+    _AUTH_RATE_LIMITER.reset()
+
+
+def client_ip_from_request(request: Request | None) -> str:
+    if request is None:
+        return ""
+    client = getattr(request, "client", None)
+    return str(getattr(client, "host", "") or "")
 
 
 def hash_password(password: str) -> str:
@@ -117,13 +196,24 @@ def current_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> U
     if not get_settings().auth_allow_basic:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Bearer authorization required")
     username, password = _credentials(request)
-    return authenticate_credentials(username, password, db)
+    return authenticate_credentials(username, password, db, client_ip=client_ip_from_request(request))
 
 
-def authenticate_credentials(username: str, password: str, db: Session) -> UserAccount:
-    user = db.query(UserAccount).filter(UserAccount.username == username).first()
-    verified = verify_password(password, user.password_hash if user is not None else _DUMMY_PASSWORD_HASH)
-    if user is None or not verified:
+def authenticate_credentials(username: str, password: str, db: Session, *, client_ip: str = "") -> UserAccount:
+    _AUTH_RATE_LIMITER.check(client_ip, username)
+    row = db.query(UserAccount.id, UserAccount.password_hash).filter(UserAccount.username == username).first()
+    user_id = row[0] if row is not None else None
+    stored_hash = row[1] if row is not None else _DUMMY_PASSWORD_HASH
+    # Release pooled DB connection back to QueuePool before running CPU/memory-intensive scrypt.
+    if not db.new and not db.dirty and not db.deleted:
+        db.rollback()
+    verified = verify_password(password, stored_hash)
+    if user_id is None or not verified:
+        _AUTH_RATE_LIMITER.record_failure(client_ip, username)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Bad credentials")
+    _AUTH_RATE_LIMITER.record_success(client_ip, username)
+    user = db.get(UserAccount, user_id)
+    if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Bad credentials")
     if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)

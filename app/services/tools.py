@@ -9,6 +9,8 @@ from pathlib import Path
 
 from filelock import FileLock
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -19,6 +21,15 @@ from app.services.skills import CareHarborSkillLibrary
 
 
 EXCEL_WRITE_LOCK = threading.Lock()
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def sanitize_excel_cell(value: str | None) -> str:
+    """Strip XML-illegal control characters and neutralize spreadsheet formula injection."""
+    text = ILLEGAL_CHARACTERS_RE.sub("", str(value or ""))
+    if text and text[0] in _FORMULA_PREFIXES:
+        text = "'" + text
+    return text
 
 
 class ToolOrchestrationService:
@@ -36,6 +47,7 @@ class ToolOrchestrationService:
             return existing
         path = Path(self.settings.excel_path)
         path.parent.mkdir(parents=True, exist_ok=True)
+        safe_summary = sanitize_excel_cell(report.summary)
         with EXCEL_WRITE_LOCK, FileLock(str(path) + ".lock", timeout=30):
             if path.exists():
                 workbook = load_workbook(path)
@@ -46,7 +58,14 @@ class ToolOrchestrationService:
                 sheet.title = "CareHarbor Risk Ledger"
                 sheet.append(["reportId", "riskLevel", "emotion", "confidence", "summary", "createdAt"])
             if not any(row[0] == report.id for row in sheet.iter_rows(min_row=2, max_col=1, values_only=True)):
-                sheet.append([report.id, report.risk_level, report.emotion, report.confidence, report.summary, report.created_at.isoformat()])
+                sheet.append([
+                    report.id,
+                    sanitize_excel_cell(report.risk_level),
+                    sanitize_excel_cell(report.emotion),
+                    report.confidence,
+                    safe_summary,
+                    report.created_at.isoformat(),
+                ])
                 sheet.cell(sheet.max_row, 5).data_type = "s"
                 pending = path.with_suffix(".pending.xlsx")
                 workbook.save(pending)
@@ -70,7 +89,14 @@ class ToolOrchestrationService:
             handoff_summary=CareHarborSkillLibrary.counselor_handoff_summary(report, user),
         )
         self.db.add(case)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            existing = self.db.query(RiskCase).filter(RiskCase.report_id == report.id).first()
+            if existing is not None:
+                return existing
+            raise
         return case
 
     def send_case_alert(self, case: RiskCase) -> AlertRecord:
@@ -78,15 +104,27 @@ class ToolOrchestrationService:
         if report is None:
             raise RuntimeError(f"report {case.report_id} not found")
         record = self.notify(report, case)
-        if record.status == ToolStatus.SUCCESS.value and case.status == RiskCaseStatus.OPEN.value:
-            case.status = RiskCaseStatus.ALERT_SENT.value
-        case.updated_at = utcnow()
-        self.db.add(case)
-        self.db.commit()
+        locked_case = (
+            self.db.query(RiskCase)
+            .filter(RiskCase.id == case.id)
+            .with_for_update()
+            .first()
+        )
+        if locked_case is not None:
+            if record.status == ToolStatus.SUCCESS.value and locked_case.status == RiskCaseStatus.OPEN.value:
+                locked_case.status = RiskCaseStatus.ALERT_SENT.value
+            locked_case.updated_at = utcnow()
+            self.db.add(locked_case)
+            self.db.commit()
         return record
 
     def acknowledge_case(self, case_id: int, actor: str, note: str = "") -> RiskCase:
-        case = self.db.get(RiskCase, case_id)
+        case = (
+            self.db.query(RiskCase)
+            .filter(RiskCase.id == case_id)
+            .with_for_update()
+            .first()
+        )
         if case is None:
             raise RuntimeError(f"case {case_id} not found")
         now = utcnow()
@@ -101,7 +139,12 @@ class ToolOrchestrationService:
         return case
 
     def add_case_note(self, case_id: int, actor: str, note: str) -> CaseNote:
-        case = self.db.get(RiskCase, case_id)
+        case = (
+            self.db.query(RiskCase)
+            .filter(RiskCase.id == case_id)
+            .with_for_update()
+            .first()
+        )
         if case is None:
             raise RuntimeError(f"case {case_id} not found")
         case.updated_at = utcnow()
@@ -111,6 +154,8 @@ class ToolOrchestrationService:
         return record
 
     def notify(self, report: PsychologicalReport, case: RiskCase | None = None) -> AlertRecord:
+        # Serialize alert evaluation per report row so concurrent workers/retries cannot double-send SMTP.
+        self.db.query(PsychologicalReport).filter(PsychologicalReport.id == report.id).with_for_update().first()
         existing = (
             self.db.query(AlertRecord)
             .filter(AlertRecord.report_id == report.id, AlertRecord.status == ToolStatus.SUCCESS.value, ~AlertRecord.message.contains("deliveryMode=log"))

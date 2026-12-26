@@ -4,10 +4,13 @@ from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 from app.core.time import utcnow
+
+_MYSQL_MEDIUMTEXT = mysql.MEDIUMTEXT()
 
 
 def now() -> datetime:
@@ -28,7 +31,7 @@ class UserAccount(Base):
 
     @property
     def roles(self) -> list[str]:
-        return [role for role in self.roles_csv.split(",") if role]
+        return [role for role in (self.roles_csv or "").split(",") if role]
 
     @roles.setter
     def roles(self, value: list[str] | set[str]) -> None:
@@ -191,10 +194,10 @@ class AgentRunTrace(Base):
     original_input: Mapped[str] = mapped_column(Text)
     sanitized_input: Mapped[str] = mapped_column(Text)
     memory_brief: Mapped[str] = mapped_column(Text, default="")
-    agent_steps_json: Mapped[str] = mapped_column(Text, default="[]")
-    retrieved_knowledge_json: Mapped[str] = mapped_column(Text, default="[]")
-    response_messages_json: Mapped[str] = mapped_column(Text, default="[]")
-    assessment_json: Mapped[str] = mapped_column(Text, default="{}")
+    agent_steps_json: Mapped[str] = mapped_column(Text().with_variant(_MYSQL_MEDIUMTEXT, "mysql"), default="[]")
+    retrieved_knowledge_json: Mapped[str] = mapped_column(Text().with_variant(_MYSQL_MEDIUMTEXT, "mysql"), default="[]")
+    response_messages_json: Mapped[str] = mapped_column(Text().with_variant(_MYSQL_MEDIUMTEXT, "mysql"), default="[]")
+    assessment_json: Mapped[str] = mapped_column(Text().with_variant(_MYSQL_MEDIUMTEXT, "mysql"), default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 

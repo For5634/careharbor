@@ -3,6 +3,7 @@ const AUTH_KEY = "careharbor.auth";
 const state = {
   sessionId: null,
   sending: false,
+  abortController: null,
   profile: null,
   modelName: "mock"
 };
@@ -16,6 +17,7 @@ const els = {
   chatForm: document.querySelector("#chatForm"),
   messageInput: document.querySelector("#messageInput"),
   sendButton: document.querySelector("#sendButton"),
+  stopButton: document.querySelector("#stopButton"),
   newSession: document.querySelector("#newSession"),
   sessionBadge: document.querySelector("#sessionBadge")
 };
@@ -42,7 +44,11 @@ function authHeader() {
 }
 
 async function api(path, options = {}) {
-  const headers = { ...(options.headers || {}), Authorization: authHeader() };
+  const authorization = authHeader();
+  if (!authorization) {
+    throw Object.assign(new Error("未登录"), { status: 401 });
+  }
+  const headers = { ...(options.headers || {}), Authorization: authorization };
   const response = await fetch(path, { ...options, headers });
   if (!response.ok) {
     if (response.status === 401) logout();
@@ -52,6 +58,7 @@ async function api(path, options = {}) {
 }
 
 function setPill(el, text, tone = "ok") {
+  if (!el) return;
   el.textContent = text;
   el.className = `pill ${tone}`;
 }
@@ -93,13 +100,17 @@ async function loadProfile() {
 }
 
 async function loadAgentStatus() {
-  const response = await api("/api/agent/status");
-  const status = await response.json();
-  state.modelName = status.model || "mock";
-  if (status.realModelEnabled) {
-    setPill(els.modelState, `${status.provider} / ${displayModel(state.modelName)}`, "ok");
-  } else {
-    setPill(els.modelState, "mock 演示", "warn");
+  try {
+    const response = await api("/api/agent/status");
+    const status = await response.json();
+    state.modelName = status.model || "mock";
+    if (status.realModelEnabled) {
+      setPill(els.modelState, `${status.provider} / ${displayModel(state.modelName)}`, "ok");
+    } else {
+      setPill(els.modelState, "mock 演示", "warn");
+    }
+  } catch {
+    setPill(els.modelState, "状态读取失败", "warn");
   }
 }
 
@@ -116,19 +127,34 @@ function addMessage(role, content) {
     <div class="message-role">${role === "user" ? "我" : "CareHarbor"}</div>
     <div class="bubble"></div>
   `;
-  row.querySelector(".bubble").textContent = content;
+  const bubble = row.querySelector(".bubble");
+  bubble.textContent = content;
   els.messages.append(row);
   els.messages.scrollTop = els.messages.scrollHeight;
-  return row.querySelector(".bubble");
+  return { row, bubble };
 }
 
-function parseSse(buffer, onEvent) {
-  const parts = buffer.split("\n\n");
-  const rest = parts.pop();
+function parseSse(buffer, onEvent, flush = false) {
+  const normalized = buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const parts = normalized.split("\n\n");
+  const rest = flush ? "" : parts.pop();
   for (const part of parts) {
-    const dataLine = part.split("\n").find((line) => line.startsWith("data: "));
-    if (!dataLine) continue;
-    onEvent(JSON.parse(dataLine.slice(6)));
+    if (!part.trim()) continue;
+    const dataLines = part
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => {
+        const value = line.slice(5);
+        return value.startsWith(" ") ? value.slice(1) : value;
+      });
+    if (!dataLines.length) continue;
+    const payload = dataLines.join("\n").trim();
+    if (!payload) continue;
+    try {
+      onEvent(JSON.parse(payload));
+    } catch {
+      // Ignore malformed SSE frame instead of breaking the whole stream.
+    }
   }
   return rest;
 }
@@ -154,54 +180,82 @@ async function sendMessage(event) {
     setPill(els.sessionBadge, "消息超过 8000 字，请分开发送", "danger");
     return;
   }
+  const controller = new AbortController();
   state.sending = true;
+  state.abortController = controller;
   els.sendButton.disabled = true;
+  if (els.stopButton) els.stopButton.hidden = false;
   setPill(els.sessionBadge, "THINKING", "warn");
   els.messageInput.value = "";
-  addMessage("user", message);
-  const assistant = addMessage("assistant", "");
+  const userEntry = addMessage("user", message);
+  const assistantEntry = addMessage("assistant", "");
+  const assistant = assistantEntry.bubble;
   let raw = "";
+  let streamFailed = false;
+  let completed = false;
+
+  const handleEvent = (eventData) => {
+    if (eventData.type === "done") completed = true;
+    if (eventData.type === "meta" && eventData.sessionId) state.sessionId = eventData.sessionId;
+    if (eventData.type === "token") {
+      raw += eventData.content || "";
+      assistant.textContent = raw;
+      els.messages.scrollTop = els.messages.scrollHeight;
+    }
+    if (eventData.type === "error") {
+      streamFailed = true;
+      const errText = eventData.message || "本轮服务异常，请稍后重试。";
+      assistant.textContent = raw ? `${raw}\n\n[提示：${errText}]` : errText;
+      setPill(els.sessionBadge, "ERROR", "danger");
+    }
+  };
 
   try {
     const response = await api("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId: state.sessionId, message, requestId: createRequestId() })
+      body: JSON.stringify({ sessionId: state.sessionId, message, requestId: createRequestId() }),
+      signal: controller.signal
     });
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    let streamFailed = false;
-    let completed = false;
     while (true) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) {
+        buffer += decoder.decode();
+        parseSse(buffer, handleEvent, true);
+        break;
+      }
       buffer += decoder.decode(value, { stream: true });
-      buffer = parseSse(buffer, (eventData) => {
-        if (eventData.type === "done") completed = true;
-        if (eventData.type === "meta") state.sessionId = eventData.sessionId;
-        if (eventData.type === "token") {
-          raw += eventData.content || "";
-          assistant.textContent = raw;
-          els.messages.scrollTop = els.messages.scrollHeight;
-        }
-        if (eventData.type === "error") {
-          streamFailed = true;
-          if (!raw) assistant.textContent = eventData.message || "MCP 工具调用失败";
-          setPill(els.sessionBadge, "ERROR", "danger");
-        }
-      });
+      buffer = parseSse(buffer, handleEvent, false);
     }
     if (!streamFailed) setPill(els.sessionBadge, completed ? "DONE" : "连接中断", completed ? "ok" : "danger");
   } catch (error) {
-    if (error.status === 422) {
+    if (error.name === "AbortError") {
+      if (!raw) assistant.textContent = "已停止本次生成。";
+      setPill(els.sessionBadge, "已停止", "warn");
+    } else if (error.status === 422) {
+      userEntry.row.remove();
+      assistantEntry.row.remove();
       els.messageInput.value = message;
-      assistant.textContent = "消息格式有误，请修改后重试。";
-    } else if (!raw) assistant.textContent = "连接中断，请稍后重试。";
-    setPill(els.sessionBadge, "ERROR", "danger");
+      setPill(els.sessionBadge, "消息格式有误，请修改后重试", "danger");
+    } else {
+      const fallback = "连接中断，请稍后重试。";
+      assistant.textContent = raw ? `${raw}\n\n[提示：${fallback}]` : fallback;
+      setPill(els.sessionBadge, "ERROR", "danger");
+    }
   } finally {
     state.sending = false;
+    state.abortController = null;
     els.sendButton.disabled = false;
+    if (els.stopButton) els.stopButton.hidden = true;
+  }
+}
+
+function stopGeneration() {
+  if (state.abortController) {
+    state.abortController.abort();
   }
 }
 
@@ -213,6 +267,7 @@ function resetSession() {
 }
 
 function logout() {
+  if (state.abortController) state.abortController.abort();
   clearAuth();
   window.location.assign("/");
 }
@@ -224,6 +279,7 @@ document.querySelectorAll("[data-quick]").forEach((button) => {
   });
 });
 els.chatForm.addEventListener("submit", sendMessage);
+if (els.stopButton) els.stopButton.addEventListener("click", stopGeneration);
 els.newSession.addEventListener("click", resetSession);
 els.switchAccount.addEventListener("click", logout);
 

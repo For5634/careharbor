@@ -33,7 +33,7 @@ class PsychologicalAssessmentService:
             return emergency("明确风险或跨轮升级信号")
         try:
             raw = self.ai.complete(PromptTemplates.psychology_prompt(history, text))
-            data = json.loads(raw.strip().removeprefix("```json").removesuffix("```").strip())
+            data = _parse_assessment_json(raw)
             if not isinstance(data, dict):
                 raise ValueError("assessment object required")
             score = data.get("emotionScore")
@@ -53,6 +53,25 @@ class PsychologicalAssessmentService:
             return PsychologyAssessment(emotion, score, risk, confidence, summary[:500])
         except Exception:
             return unavailable(text)
+
+
+def _parse_assessment_json(raw: str) -> dict:
+    cleaned = (raw or "").strip()
+    cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", cleaned)
+    cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end > start:
+        parsed = json.loads(cleaned[start:end + 1])
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError("assessment JSON object not found")
 
 
 def unavailable(text: str) -> PsychologyAssessment:
@@ -77,7 +96,9 @@ def adjudicate(intent: IntentType, assessment: PsychologyAssessment):
 
 
 def heuristic(text: str) -> PsychologyAssessment:
-    if re.search(r"绝望|告别|撑不住|不想醒|没有希望|负担|活着没意义|想消失", text):
+    if has_high_risk_signal(text):
+        return emergency("明确风险信号")
+    if re.search(r"绝望|告别|撑不住|不想醒|没有希望|负担|活着没意义|想消失|熬不下", text):
         return PsychologyAssessment(EmotionLabel.DEPRESSED, 3, RiskLevel.MEDIUM, 0, "需要进一步确认安全")
     if has_consult_signal(text):
         if any(word in text.lower() for word in ["抑郁", "低落", "崩溃", "难过", "depress", "hopeless"]):

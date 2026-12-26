@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+import time
 from datetime import datetime
 from importlib import import_module
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.core.config import Settings
 from app.core.time import utcnow
@@ -15,6 +17,31 @@ from app.services.privacy import PrivacySanitizer
 
 
 logger = logging.getLogger(__name__)
+
+_REDIS_POOL_LOCK = threading.Lock()
+_REDIS_CLIENTS: dict[tuple[str, float], Any] = {}
+_REDIS_FAILED_UNTIL: dict[tuple[str, float], float] = {}
+_REDIS_CONNECT_COOLDOWN_SECONDS = 30.0
+_REDIS_RUNTIME_COOLDOWN_SECONDS = 10.0
+
+
+def close_redis_memory_clients() -> None:
+    """Close all pooled Redis short-term memory clients on shutdown or test cleanup."""
+    with _REDIS_POOL_LOCK:
+        clients = list(_REDIS_CLIENTS.values())
+        _REDIS_CLIENTS.clear()
+        _REDIS_FAILED_UNTIL.clear()
+    for client in clients:
+        try:
+            client.close()
+        except Exception:
+            pass
+        pool = getattr(client, "connection_pool", None)
+        if pool is not None:
+            try:
+                pool.disconnect()
+            except Exception:
+                pass
 
 
 class MemoryCompactionSettings(Protocol):
@@ -27,7 +54,23 @@ class RedisShortTermMemoryStore:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.privacy = PrivacySanitizer()
+        self._pool_key = (
+            str(getattr(settings, "redis_url", "")),
+            float(getattr(settings, "redis_socket_timeout_seconds", 2.0)),
+        )
         self.client = self._connect()
+
+    def _handle_runtime_error(self, operation: str, exc: Exception) -> None:
+        logger.warning("Redis memory %s unavailable: %s", operation, exc)
+        pool_key = getattr(self, "_pool_key", None)
+        if pool_key is None:
+            return
+        with _REDIS_POOL_LOCK:
+            cached = _REDIS_CLIENTS.get(pool_key)
+            if cached is self.client:
+                _REDIS_CLIENTS.pop(pool_key, None)
+            _REDIS_FAILED_UNTIL[pool_key] = time.monotonic() + _REDIS_RUNTIME_COOLDOWN_SECONDS
+        self.client = None
 
     def load_recent(self, session_public_id: str) -> list[AiMessage]:
         if self.client is None:
@@ -35,7 +78,7 @@ class RedisShortTermMemoryStore:
         try:
             return self._read(session_public_id, self.settings.redis_memory_max_messages)
         except Exception as exc:
-            logger.warning("Redis memory read unavailable: %s", exc)
+            self._handle_runtime_error("read", exc)
             return []
 
     def messages_from_rows(self, rows: list[ChatMessage]) -> list[AiMessage]:
@@ -53,7 +96,7 @@ class RedisShortTermMemoryStore:
             pipe.expire(key, self.settings.redis_memory_ttl_seconds)
             pipe.execute()
         except Exception as exc:
-            logger.warning("Redis memory append unavailable: %s", exc)
+            self._handle_runtime_error("append", exc)
 
     def replace(self, session_public_id: str, messages: list[AiMessage]) -> None:
         if self.client is None:
@@ -68,7 +111,7 @@ class RedisShortTermMemoryStore:
         try:
             pipe.execute()
         except Exception as exc:
-            logger.warning("Redis memory replace unavailable: %s", exc)
+            self._handle_runtime_error("replace", exc)
 
     def _read(self, session_public_id: str, limit: int) -> list[AiMessage]:
         raw_items = self.client.lrange(self._key(session_public_id), -limit, -1)
@@ -85,22 +128,66 @@ class RedisShortTermMemoryStore:
         return messages
 
     def _connect(self):
+        pool_key = getattr(
+            self,
+            "_pool_key",
+            (
+                str(getattr(self.settings, "redis_url", "")),
+                float(getattr(self.settings, "redis_socket_timeout_seconds", 2.0)),
+            ),
+        )
+        now = time.monotonic()
+        with _REDIS_POOL_LOCK:
+            cached = _REDIS_CLIENTS.get(pool_key)
+            if cached is not None:
+                return cached
+            failed_until = _REDIS_FAILED_UNTIL.get(pool_key, 0.0)
+            if now < failed_until:
+                return None
+
         try:
             redis_module = import_module("redis")
         except ModuleNotFoundError as exc:
             raise RuntimeError("请先安装 requirements.txt 中的 redis 依赖") from exc
-        client = redis_module.Redis.from_url(
-            self.settings.redis_url,
-            decode_responses=True,
-            socket_timeout=self.settings.redis_socket_timeout_seconds,
-            socket_connect_timeout=self.settings.redis_socket_timeout_seconds,
-        )
+
+        client = None
         try:
+            client = redis_module.Redis.from_url(
+                self.settings.redis_url,
+                decode_responses=True,
+                socket_timeout=self.settings.redis_socket_timeout_seconds,
+                socket_connect_timeout=self.settings.redis_socket_timeout_seconds,
+                max_connections=32,
+            )
             client.ping()
         except Exception as exc:
+            if client is not None:
+                try:
+                    client.close()
+                    pool = getattr(client, "connection_pool", None)
+                    if pool is not None:
+                        pool.disconnect()
+                except Exception:
+                    pass
+            with _REDIS_POOL_LOCK:
+                _REDIS_FAILED_UNTIL[pool_key] = time.monotonic() + _REDIS_CONNECT_COOLDOWN_SECONDS
             logger.warning("Redis memory disabled: %s", exc)
             return None
-        return client
+
+        with _REDIS_POOL_LOCK:
+            existing = _REDIS_CLIENTS.get(pool_key)
+            if existing is not None:
+                try:
+                    client.close()
+                    pool = getattr(client, "connection_pool", None)
+                    if pool is not None:
+                        pool.disconnect()
+                except Exception:
+                    pass
+                return existing
+            _REDIS_CLIENTS[pool_key] = client
+            _REDIS_FAILED_UNTIL.pop(pool_key, None)
+            return client
 
     def _message_from_row(self, row: ChatMessage) -> AiMessage:
         return AiMessage(role=row.role.lower(), content=self.privacy.sanitize(row.content))

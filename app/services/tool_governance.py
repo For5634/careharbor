@@ -96,6 +96,41 @@ class ToolGovernanceService:
         if not allowed:
             raise RuntimeError(reason)
 
+    def start_direct(
+        self,
+        tool_name: str,
+        report: PsychologicalReport | None,
+        *,
+        policy_override: str | None = None,
+        extra_payload: dict[str, Any] | None = None,
+    ) -> ToolAuditRecord:
+        if policy_override is not None:
+            allowed, reason, policy_name = True, "允许执行", policy_override
+        else:
+            allowed, reason, policy = ToolPolicyRegistry.authorize(tool_name, report)
+            policy_name = policy.name if policy else "unknown"
+        payload = {
+            "channel": "mcp",
+            "toolName": tool_name,
+            "riskLevel": report.risk_level if report is not None else None,
+        }
+        if extra_payload:
+            payload.update(extra_payload)
+        record = ToolAuditRecord(
+            job_id=None,
+            report_id=report.id if report is not None else None,
+            tool_name=tool_name,
+            policy=policy_name,
+            allowed=allowed,
+            status="AUTHORIZED" if allowed else "BLOCKED",
+            reason=reason,
+            payload=_json(payload),
+        )
+        self.db.add(record)
+        self.db.commit()
+        self.db.refresh(record)
+        return record
+
     def finish(self, record: ToolAuditRecord, status: str, reason: str = "", payload: dict[str, Any] | None = None) -> ToolAuditRecord:
         record.status = status
         record.reason = reason or record.reason

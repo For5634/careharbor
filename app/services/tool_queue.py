@@ -89,11 +89,23 @@ class ToolQueueService:
     def retry_dead_letter(self, dlq_id: int, actor: str) -> ToolJob:
         from app.models.entities import ToolAuditRecord
 
-        dead_letter = self.db.get(DeadLetterRecord, dlq_id)
+        dead_letter = (
+            self.db.query(DeadLetterRecord)
+            .filter(DeadLetterRecord.id == dlq_id)
+            .with_for_update()
+            .first()
+        )
         if dead_letter is None:
             raise LookupError(f"dead letter {dlq_id} not found")
         now = utcnow()
-        job = self.db.get(ToolJob, dead_letter.job_id) if dead_letter.job_id else None
+        job = (
+            self.db.query(ToolJob)
+            .filter(ToolJob.id == dead_letter.job_id)
+            .with_for_update()
+            .first()
+            if dead_letter.job_id
+            else None
+        )
         if job is not None:
             if job.status in {
                 ToolJobStatus.PENDING.value,
@@ -103,7 +115,12 @@ class ToolQueueService:
             }:
                 raise ToolJobConflictError(f"关联任务 #{job.id} 当前状态为 {job.status}，不允许重复重试")
             if job.depends_on_job_id:
-                dependency = self.db.get(ToolJob, job.depends_on_job_id)
+                dependency = (
+                    self.db.query(ToolJob)
+                    .filter(ToolJob.id == job.depends_on_job_id)
+                    .with_for_update()
+                    .first()
+                )
                 if dependency is None or dependency.status == ToolJobStatus.DEAD.value:
                     raise ToolJobConflictError(
                         f"前置依赖任务 #{job.depends_on_job_id} 仍处于死信或缺失状态，请先重试前置任务"
@@ -185,14 +202,20 @@ class ToolQueueWorker:
         self.settings = settings
         self.stop_event = threading.Event()
         self.dispatcher: threading.Thread | None = None
+        excel_workers = max(1, settings.tool_queue_excel_workers)
+        email_workers = max(1, settings.tool_queue_email_workers)
         self.excel_executor = ThreadPoolExecutor(
-            max_workers=max(1, settings.tool_queue_excel_workers),
+            max_workers=excel_workers,
             thread_name_prefix="careharbor-excel",
         )
         self.email_executor = ThreadPoolExecutor(
-            max_workers=max(1, settings.tool_queue_email_workers),
+            max_workers=email_workers,
             thread_name_prefix="careharbor-email",
         )
+        self.excel_slots = threading.BoundedSemaphore(excel_workers * 2)
+        self.email_slots = threading.BoundedSemaphore(email_workers * 2)
+        self._active_lock = threading.Lock()
+        self._active_leases: dict[int, str] = {}
         self.email_limiter = RateLimiter(settings.alert_email_rate_limit_per_minute)
 
     def start(self) -> None:
@@ -203,11 +226,46 @@ class ToolQueueWorker:
         self.dispatcher.start()
 
     def stop(self) -> None:
+        global _worker
         self.stop_event.set()
         if self.dispatcher is not None:
             self.dispatcher.join(timeout=5)
+            self.dispatcher = None
         self.excel_executor.shutdown(wait=False, cancel_futures=True)
         self.email_executor.shutdown(wait=False, cancel_futures=True)
+        self._release_owned_leases()
+        if _worker is self:
+            _worker = None
+
+    def _release_owned_leases(self) -> None:
+        with self._active_lock:
+            leases = list(self._active_leases.items())
+            self._active_leases.clear()
+        if not leases:
+            return
+        try:
+            db = SessionLocal()
+            try:
+                now = utcnow()
+                for job_id, owner in leases:
+                    db.query(ToolJob).filter(
+                        ToolJob.id == job_id,
+                        ToolJob.status == ToolJobStatus.RUNNING.value,
+                        ToolJob.last_error == owner,
+                    ).update(
+                        dict(
+                            status=ToolJobStatus.PENDING.value,
+                            last_error="Worker shutdown released lease",
+                            run_after=now,
+                            updated_at=now,
+                        ),
+                        synchronize_session=False,
+                    )
+                db.commit()
+            finally:
+                db.close()
+        except Exception:
+            logger.debug("Skipping lease release on shutdown", exc_info=True)
 
     def _loop(self) -> None:
         while not self.stop_event.is_set():
@@ -217,6 +275,11 @@ class ToolQueueWorker:
             except Exception:
                 logger.exception("Tool queue dispatch failed")
             self.stop_event.wait(self.settings.tool_queue_poll_interval_seconds)
+
+    def _slots_for(self, job: ToolJob) -> threading.BoundedSemaphore:
+        if job.kind in {ToolJobKind.EXCEL_REPORT.value, ToolJobKind.CASE_CREATE.value}:
+            return self.excel_slots
+        return self.email_slots
 
     def _dispatch_once(self) -> None:
         db = SessionLocal()
@@ -229,9 +292,24 @@ class ToolQueueWorker:
                 .limit(self.settings.tool_queue_batch_size).all()
             )
             for job in candidates:
+                if self.stop_event.is_set():
+                    break
+                slots = self._slots_for(job)
+                if not slots.acquire(blocking=False):
+                    continue
                 owner = uuid.uuid4().hex
-                if self._claim(db, job.id, owner):
-                    self._executor_for(job).submit(self._run_job, job.id, owner)
+                try:
+                    if self._claim(db, job.id, owner):
+                        with self._active_lock:
+                            self._active_leases[job.id] = owner
+                        self._executor_for(job).submit(self._run_job_with_slot, job.id, owner, slots)
+                    else:
+                        slots.release()
+                except Exception:
+                    with self._active_lock:
+                        self._active_leases.pop(job.id, None)
+                    slots.release()
+                    raise
         finally:
             db.close()
 
@@ -253,6 +331,15 @@ class ToolQueueWorker:
                  synchronize_session=False)
         db.commit()
         return changed == 1
+
+    def _run_job_with_slot(self, job_id: int, owner: str, slots: threading.BoundedSemaphore) -> None:
+        try:
+            self._run_job(job_id, owner)
+        finally:
+            with self._active_lock:
+                if self._active_leases.get(job_id) == owner:
+                    self._active_leases.pop(job_id, None)
+            slots.release()
 
     def _run_job(self, job_id: int, owner: str) -> None:
         db = SessionLocal()

@@ -14,6 +14,35 @@ class McpToolError(RuntimeError):
     pass
 
 
+_ALLOWED_SUBPROCESS_ENV_KEYS = frozenset({
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "TZ",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "TMP",
+    "TEMP",
+    "TMPDIR",
+    "DATABASE_URL",
+    "EXCEL_PATH",
+    "APP_ENVIRONMENT",
+    "TOOL_QUEUE_ENABLED",
+})
+_ALLOWED_SUBPROCESS_ENV_PREFIXES = ("SMTP_", "ALERT_EMAIL_", "TOOL_QUEUE_")
+
+
+def _build_mcp_subprocess_env(project_root) -> dict[str, str]:
+    env: dict[str, str] = {}
+    for key, value in os.environ.items():
+        if key in _ALLOWED_SUBPROCESS_ENV_KEYS or key.startswith(_ALLOWED_SUBPROCESS_ENV_PREFIXES):
+            env[key] = value
+    python_path = os.environ.get("PYTHONPATH")
+    env["PYTHONPATH"] = str(project_root) if not python_path else f"{project_root}{os.pathsep}{python_path}"
+    return env
+
+
 class CareHarborMcpToolClient:
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -23,15 +52,29 @@ class CareHarborMcpToolClient:
             async with self._session() as session:
                 results = []
                 case_id = None
+                first_error: Exception | None = None
                 if risk_level in {RiskLevel.MEDIUM.value, RiskLevel.HIGH.value}:
-                    case_result = await self._call_tool(session, "careharbor_case_create", {"report_id": report_id})
-                    results.append(case_result)
-                    case_id = self._extract_case_id(case_result)
-                if risk_level == RiskLevel.HIGH.value:
+                    try:
+                        case_result = await self._call_tool(session, "careharbor_case_create", {"report_id": report_id})
+                        results.append(case_result)
+                        case_id = self._extract_case_id(case_result)
+                    except Exception as exc:
+                        first_error = exc
+                if risk_level == RiskLevel.HIGH.value and first_error is None:
                     if case_id is None:
-                        raise McpToolError("高风险报告已创建，但无法解析 caseId，预警未发送")
-                    results.append(await self._call_tool(session, "careharbor_alert_send", {"case_id": case_id}))
-                results.append(await self._call_tool(session, "careharbor_excel_report", {"report_id": report_id}))
+                        first_error = McpToolError("高风险报告已创建，但无法解析 caseId，预警未发送")
+                    else:
+                        try:
+                            results.append(await self._call_tool(session, "careharbor_alert_send", {"case_id": case_id}))
+                        except Exception as exc:
+                            first_error = exc
+                try:
+                    results.append(await self._call_tool(session, "careharbor_excel_report", {"report_id": report_id}))
+                except Exception as exc:
+                    if first_error is None:
+                        first_error = exc
+                if first_error is not None:
+                    raise first_error
                 return results
         except McpToolError:
             raise
@@ -47,9 +90,7 @@ class CareHarborMcpToolClient:
             raise McpToolError("缺少 mcp 依赖，无法通过 MCP 调用 CareHarbor 工具") from exc
 
         project_root = self.settings.project_root
-        env = os.environ.copy()
-        python_path = env.get("PYTHONPATH")
-        env["PYTHONPATH"] = str(project_root) if not python_path else f"{project_root}{os.pathsep}{python_path}"
+        env = _build_mcp_subprocess_env(project_root)
 
         server = StdioServerParameters(
             command=sys.executable,

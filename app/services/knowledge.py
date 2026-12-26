@@ -5,18 +5,24 @@ import hashlib
 import logging
 import math
 import re
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Hashable
+from typing import Any, Hashable
 
 from pypdf import PdfReader
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only, sessionmaker
 
 from app.chunking import chunk_text
 from app.core.config import Settings
 from app.models.entities import KnowledgeChunk
-from app.services.vector_store import FALLBACK_RETRIEVAL_LABEL, PRIMARY_RETRIEVAL_LABEL, ChromaKnowledgeStore
+from app.services.vector_store import (
+    FALLBACK_RETRIEVAL_LABEL,
+    PRIMARY_RETRIEVAL_LABEL,
+    ChromaKnowledgeStore,
+    get_cached_vector_store,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -47,6 +53,56 @@ class RetrievalDecision:
     message: str = ""
 
 
+@dataclass(frozen=True)
+class _BM25Index:
+    signature: str
+    documents: tuple[tuple[int, str, str, dict[str, int], int], ...]
+    doc_freqs: dict[str, int]
+    average_length: float
+
+
+class _KnowledgeRuntimeState:
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.last_decision: RetrievalDecision | None = None
+        self.confidence_calibration: Any = None
+        self.confidence_calibration_key: tuple[str, str, str] | None = None
+        self.confidence_error: str = ""
+        self.bm25_index: _BM25Index | None = None
+        self.corpus_fp_signature: str | None = None
+        self.corpus_fp_value: str | None = None
+        self.vector_synced_signature: str | None = None
+
+
+_KNOWLEDGE_STATES_LOCK = threading.Lock()
+_KNOWLEDGE_STATES: dict[tuple[Any, ...], _KnowledgeRuntimeState] = {}
+
+
+def clear_knowledge_runtime_cache() -> None:
+    with _KNOWLEDGE_STATES_LOCK:
+        _KNOWLEDGE_STATES.clear()
+
+
+def _get_knowledge_state(db: Session, settings: Settings, fingerprint: str) -> _KnowledgeRuntimeState:
+    try:
+        bind_key = id(db.get_bind())
+    except Exception:
+        bind_key = id(db)
+    key = (
+        bind_key,
+        fingerprint,
+        str(settings.chroma_persist_dir),
+        str(settings.chroma_collection_name),
+        str(settings.knowledge_confidence_calibration_path),
+    )
+    with _KNOWLEDGE_STATES_LOCK:
+        state = _KNOWLEDGE_STATES.get(key)
+        if state is None:
+            state = _KnowledgeRuntimeState()
+            _KNOWLEDGE_STATES[key] = state
+        return state
+
+
 @lru_cache(maxsize=8)
 def _curated_passages(size, overlap):
     # Match exact shipped content. A same-name upload must not affect this decision.
@@ -59,10 +115,21 @@ class KnowledgeService:
     def __init__(self, db: Session, settings: Settings):
         self.db = db
         self.settings = settings
-        self.vector_store = ChromaKnowledgeStore(settings)
-        self.last_decision: RetrievalDecision | None = None
-        self._confidence_calibration = None
-        self._confidence_error = ""
+        self.vector_store = get_cached_vector_store(settings)
+        self._state = _get_knowledge_state(db, settings, self.vector_store.fingerprint)
+        self.last_decision: RetrievalDecision | None = self._state.last_decision
+        self._confidence_calibration = self._state.confidence_calibration
+        self._confidence_error = self._state.confidence_error
+
+    def _shared_state(self) -> _KnowledgeRuntimeState | None:
+        return getattr(self, "_state", None)
+
+    def _record_decision(self, decision: RetrievalDecision) -> RetrievalDecision:
+        self.last_decision = decision
+        state = self._shared_state()
+        if state is not None:
+            state.last_decision = decision
+        return decision
 
     def count(self) -> int:
         return self.db.query(KnowledgeChunk).count()
@@ -72,15 +139,22 @@ class KnowledgeService:
         existing = [
             chunk.content
             for chunk in self.db.query(KnowledgeChunk)
+            .options(load_only(KnowledgeChunk.content, KnowledgeChunk.source_index))
             .filter(KnowledgeChunk.source == source)
             .order_by(KnowledgeChunk.source_index.asc())
             .all()
         ]
         if existing == chunks:
             return len(existing)
-        return self.ingest(source, content)
+        return self.ingest(source, content, take_snapshot=False)
 
     def status(self) -> dict:
+        if self.settings.knowledge_confidence_enabled and self._confidence_calibration is None:
+            self._load_confidence_calibration()
+        state = self._shared_state()
+        last_decision = self.last_decision or (state.last_decision if state is not None else None)
+        calibration = self._confidence_calibration or (state.confidence_calibration if state is not None else None)
+        confidence_error = self._confidence_error or (state.confidence_error if state is not None else "")
         vector_chunks = None
         vector_error = getattr(self.vector_store, "error", "")
         embedding_health, embedding_health_detail = self.vector_store.healthcheck()
@@ -136,24 +210,29 @@ class KnowledgeService:
             "confidenceEnabled": self.settings.knowledge_confidence_enabled,
             "confidenceFailClosed": self.settings.knowledge_confidence_fail_closed,
             "confidenceCalibrationPath": self.settings.knowledge_confidence_calibration_path,
-            "confidenceCalibrationLoaded": self._confidence_calibration is not None,
-            "confidenceCalibrationError": self._confidence_error,
-            "lastRetrievalAccepted": self.last_decision.accepted if self.last_decision else None,
-            "lastRetrievalConfidence": self.last_decision.confidence if self.last_decision else None,
+            "confidenceCalibrationLoaded": calibration is not None,
+            "confidenceCalibrationError": confidence_error,
+            "lastRetrievalAccepted": last_decision.accepted if last_decision else None,
+            "lastRetrievalConfidence": last_decision.confidence if last_decision else None,
             "vectorError": vector_error,
         }
 
     def rebuild_vector_index(self) -> int:
         if not self.vector_store.can_embed:
             raise RuntimeError(getattr(self.vector_store, "error", "") or "Chroma 向量库不可用")
-        rows = self.db.query(KnowledgeChunk).order_by(KnowledgeChunk.source.asc(), KnowledgeChunk.source_index.asc()).all()
-        try:
-            self._sync_vector_chunks(rows)
-            self.db.commit()
-        except Exception as exc:
-            self.db.rollback()
-            raise RuntimeError("vector rebuild failed") from exc
-        return len(rows)
+        state = self._shared_state()
+        lock = state.lock if state is not None else threading.RLock()
+        with lock:
+            rows = self.db.query(KnowledgeChunk).order_by(KnowledgeChunk.source.asc(), KnowledgeChunk.source_index.asc()).all()
+            try:
+                self._sync_vector_chunks(rows, take_snapshot=True)
+                self.db.commit()
+                if state is not None:
+                    state.vector_synced_signature = self._corpus_signature(rows)
+            except Exception as exc:
+                self.db.rollback()
+                raise RuntimeError("vector rebuild failed") from exc
+            return len(rows)
 
     def backup_vector_index(self) -> str:
         if not self.vector_store.can_embed:
@@ -163,23 +242,58 @@ class KnowledgeService:
             raise RuntimeError("Chroma 持久化目录不存在，无法生成快照")
         return snapshot
 
-    def ingest(self, source: str, content: str) -> int:
+    def ingest(self, source: str, content: str, *, take_snapshot: bool = True) -> int:
         chunks = chunk_text(content, self.settings.knowledge_chunk_size, self.settings.knowledge_chunk_overlap)
         if not chunks or len(chunks) > 1500:
             raise ValueError("invalid knowledge size")
-        self._confidence_calibration = None
-        self._confidence_error = "knowledge corpus changed; recalibration required"
-        self._delete_vector_source(source)
-        self.db.query(KnowledgeChunk).filter(KnowledgeChunk.source == source).delete()
-        rows = []
-        for index, chunk in enumerate(chunks):
-            row = KnowledgeChunk(source=source, source_index=index, content=chunk)
-            self.db.add(row)
-            rows.append(row)
-        self.db.flush()
-        self._index_vector_chunks(rows)
-        self.db.commit()
-        return len(chunks)
+
+        state = self._shared_state()
+        lock = state.lock if state is not None else threading.RLock()
+        with lock:
+            self._invalidate_cached_corpus_state("knowledge corpus changed; recalibration required")
+
+            # Compute embeddings BEFORE mutating DB or Chroma so failures never split state.
+            embeddings: list[list[float]] | None = None
+            if self.vector_store.can_embed:
+                try:
+                    embeddings = self.vector_store.embed_documents(chunks)
+                except Exception as exc:
+                    self._handle_vector_error("index", exc)
+
+            old_ids = [
+                row_id
+                for (row_id,) in self.db.query(KnowledgeChunk.id).filter(KnowledgeChunk.source == source).all()
+            ]
+            self.db.query(KnowledgeChunk).filter(KnowledgeChunk.source == source).delete()
+            rows = []
+            for index, chunk in enumerate(chunks):
+                embedding_json = (
+                    serialize_embedding(embeddings[index], self.vector_store.fingerprint)
+                    if embeddings is not None
+                    else None
+                )
+                row = KnowledgeChunk(
+                    source=source,
+                    source_index=index,
+                    content=chunk,
+                    embedding_json=embedding_json,
+                )
+                self.db.add(row)
+                rows.append(row)
+            try:
+                self.db.commit()
+            except Exception:
+                self.db.rollback()
+                raise
+
+            if embeddings is not None and self.vector_store.can_embed:
+                try:
+                    self.vector_store.upsert_chunks(rows, embeddings, take_snapshot=take_snapshot)
+                    if old_ids:
+                        self.vector_store.delete_ids(old_ids)
+                except Exception as exc:
+                    self._handle_vector_error("index", exc)
+            return len(chunks)
 
     def ingest_file(self, filename: str, data: bytes) -> int:
         if not filename.lower().endswith((".md", ".markdown", ".txt", ".pdf")) or not 0 < len(data) <= 5 * 1024**2:
@@ -199,74 +313,158 @@ class KnowledgeService:
     def retrieve_with_confidence(self, query: str, top_k: int | None = None, *, rewrite: str = "") -> RetrievalDecision:
         top_k = top_k or self.settings.knowledge_top_k
         candidate_k = self._candidate_k(top_k)
-        chunks = self.db.query(KnowledgeChunk).all()
+        chunks = self._load_chunks_lightweight()
+        if not chunks:
+            return self._record_decision(
+                RetrievalDecision(
+                    results=[],
+                    accepted=False,
+                    confidence=0.0,
+                    threshold=None,
+                    reason="no_candidates",
+                    features={},
+                    message=self.settings.knowledge_confidence_refusal_message,
+                )
+            )
+        bm25_index = self._get_bm25_index(chunks)
         # Primary retrieval is an explicit three-stage pipeline:
         # Chroma semantic recall + BM25 lexical recall -> weighted RRF -> rerank.
-        vector_results = self._retrieve_vector(query, candidate_k)
-        bm25_results = self._retrieve_bm25(query, candidate_k, chunks)
+        vector_results = self._retrieve_vector(query, candidate_k, chunks_by_id={c.id: c for c in chunks if c.id is not None})
+        bm25_results = self._retrieve_bm25(query, candidate_k, chunks, bm25_index=bm25_index)
         # The original query controls both dense retrieval and local-fact checks.
-        rewritten = self._retrieve_bm25(rewrite[:120], candidate_k, chunks) if rewrite.strip() and rewrite.strip() != query.strip() else []
+        rewritten = (
+            self._retrieve_bm25(rewrite[:120], candidate_k, chunks, bm25_index=bm25_index)
+            if rewrite.strip() and rewrite.strip() != query.strip()
+            else []
+        )
         ranked = self._fuse_and_rerank(query, vector_results, bm25_results, top_k, rewritten)
         if not ranked:
-            decision = RetrievalDecision(
-                results=[],
-                accepted=False,
-                confidence=0.0,
-                threshold=None,
-                reason="no_candidates",
-                features={},
-                message=self.settings.knowledge_confidence_refusal_message,
+            return self._record_decision(
+                RetrievalDecision(
+                    results=[],
+                    accepted=False,
+                    confidence=0.0,
+                    threshold=None,
+                    reason="no_candidates",
+                    features={},
+                    message=self.settings.knowledge_confidence_refusal_message,
+                )
             )
-            self.last_decision = decision
-            return decision
         from app.services.retrieval_confidence import extract_confidence_features
         features = extract_confidence_features(query, vector_results, bm25_results, ranked)
         if features["unsupportedExactLocalFact"]:
-            self.last_decision = RetrievalDecision([], False, 0.0, None, "unsupported_exact_fact",
-                                                    features, self.settings.knowledge_confidence_refusal_message)
-            return self.last_decision
-        if not self.settings.knowledge_confidence_enabled:
-            decision = RetrievalDecision(
-                results=self._expand_best(ranked, top_k),
-                accepted=True,
-                confidence=None,
-                threshold=None,
-                reason="confidence_disabled",
-                features={},
+            return self._record_decision(
+                RetrievalDecision(
+                    [],
+                    False,
+                    0.0,
+                    None,
+                    "unsupported_exact_fact",
+                    features,
+                    self.settings.knowledge_confidence_refusal_message,
+                )
             )
-            self.last_decision = decision
-            return decision
+        if not self.settings.knowledge_confidence_enabled:
+            return self._record_decision(
+                RetrievalDecision(
+                    results=self._expand_best(ranked, top_k),
+                    accepted=True,
+                    confidence=None,
+                    threshold=None,
+                    reason="confidence_disabled",
+                    features={},
+                )
+            )
 
-        calibration = self._load_confidence_calibration()
+        calibration = self._load_confidence_calibration(chunks=chunks)
         if calibration is None:
             accepted = not self.settings.knowledge_confidence_fail_closed
-            decision = RetrievalDecision(
-                results=self._expand_best(ranked, top_k) if accepted else [],
-                accepted=accepted,
-                confidence=None,
-                threshold=None,
-                reason="calibration_unavailable",
-                features=features,
-                message="" if accepted else self.settings.knowledge_confidence_refusal_message,
+            return self._record_decision(
+                RetrievalDecision(
+                    results=self._expand_best(ranked, top_k) if accepted else [],
+                    accepted=accepted,
+                    confidence=None,
+                    threshold=None,
+                    reason="calibration_unavailable",
+                    features=features,
+                    message="" if accepted else self.settings.knowledge_confidence_refusal_message,
+                )
             )
-            self.last_decision = decision
-            return decision
         confidence = calibration.predict(features)
         accepted = confidence >= calibration.threshold
-        decision = RetrievalDecision(
-            results=self._expand_best(ranked, top_k) if accepted else [],
-            accepted=accepted,
-            confidence=confidence,
-            threshold=calibration.threshold,
-            reason="accepted" if accepted else "below_confidence_threshold",
-            features=features,
-            message="" if accepted else (calibration.refusal_message or self.settings.knowledge_confidence_refusal_message),
+        return self._record_decision(
+            RetrievalDecision(
+                results=self._expand_best(ranked, top_k) if accepted else [],
+                accepted=accepted,
+                confidence=confidence,
+                threshold=calibration.threshold,
+                reason="accepted" if accepted else "below_confidence_threshold",
+                features=features,
+                message="" if accepted else (calibration.refusal_message or self.settings.knowledge_confidence_refusal_message),
+            )
         )
-        self.last_decision = decision
-        return decision
 
-    def _load_confidence_calibration(self):
-        if self._confidence_calibration is not None:
+    def _invalidate_cached_corpus_state(self, reason: str = "") -> None:
+        self._confidence_calibration = None
+        self._confidence_error = reason
+        state = self._shared_state()
+        if state is not None:
+            state.confidence_calibration = None
+            state.confidence_calibration_key = None
+            state.confidence_error = reason
+            state.bm25_index = None
+            state.corpus_fp_signature = None
+            state.corpus_fp_value = None
+            state.vector_synced_signature = None
+
+    def _load_chunks_lightweight(self) -> list[KnowledgeChunk]:
+        return (
+            self.db.query(KnowledgeChunk)
+            .options(
+                load_only(
+                    KnowledgeChunk.id,
+                    KnowledgeChunk.source,
+                    KnowledgeChunk.source_index,
+                    KnowledgeChunk.content,
+                )
+            )
+            .order_by(KnowledgeChunk.source.asc(), KnowledgeChunk.source_index.asc())
+            .all()
+        )
+
+    @staticmethod
+    def _corpus_signature(chunks: list[KnowledgeChunk]) -> str:
+        digest = hashlib.sha256()
+        for row in chunks:
+            digest.update(f"{row.id}\0{row.source}\0{row.source_index}\0{row.content}\0".encode("utf-8"))
+        return digest.hexdigest()
+
+    def _get_bm25_index(self, chunks: list[KnowledgeChunk]) -> _BM25Index:
+        signature = self._corpus_signature(chunks)
+        state = self._shared_state()
+        if state is not None and state.bm25_index is not None and state.bm25_index.signature == signature:
+            return state.bm25_index
+        index = _build_bm25_index(signature, chunks)
+        if state is not None:
+            with state.lock:
+                state.bm25_index = index
+        return index
+
+    def _load_confidence_calibration(self, chunks: list[KnowledgeChunk] | None = None):
+        corpus_fp = self.corpus_fingerprint(chunks=chunks)
+        ranker_fp = self.ranker_fingerprint()
+        emb_fp = self.vector_store.fingerprint
+        cache_key = (emb_fp, corpus_fp, ranker_fp)
+        state = self._shared_state()
+        if (
+            state is not None
+            and state.confidence_calibration is not None
+            and state.confidence_calibration_key == cache_key
+        ):
+            self._confidence_calibration = state.confidence_calibration
+            self._confidence_error = ""
+            return self._confidence_calibration
+        if self._confidence_calibration is not None and state is None:
             return self._confidence_calibration
         try:
             from app.services.retrieval_confidence import load_calibration
@@ -274,15 +472,27 @@ class KnowledgeService:
             path = Path(self.settings.knowledge_confidence_calibration_path)
             if not path.is_absolute():
                 path = self.settings.project_root / path
-            self._confidence_calibration = load_calibration(
+            calibration = load_calibration(
                 path,
-                embedding_fingerprint=self.vector_store.fingerprint,
-                corpus_fingerprint=self.corpus_fingerprint(),
-                ranker_fingerprint=self.ranker_fingerprint(),
+                embedding_fingerprint=emb_fp,
+                corpus_fingerprint=corpus_fp,
+                ranker_fingerprint=ranker_fp,
             )
+            self._confidence_calibration = calibration
             self._confidence_error = ""
+            if state is not None:
+                with state.lock:
+                    state.confidence_calibration = calibration
+                    state.confidence_calibration_key = cache_key
+                    state.confidence_error = ""
         except Exception as exc:
+            self._confidence_calibration = None
             self._confidence_error = f"{type(exc).__name__}: {exc}"
+            if state is not None:
+                with state.lock:
+                    state.confidence_calibration = None
+                    state.confidence_calibration_key = None
+                    state.confidence_error = self._confidence_error
             logger.warning("Retrieval confidence calibration unavailable: %s", self._confidence_error)
         return self._confidence_calibration
 
@@ -296,23 +506,29 @@ class KnowledgeService:
         config["version"] = "topic-rank-v3.3"
         return hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
 
-    def corpus_fingerprint(self) -> str:
-        rows = (
-            self.db.query(KnowledgeChunk)
-            .order_by(KnowledgeChunk.source.asc(), KnowledgeChunk.source_index.asc())
-            .all()
-        )
+    def corpus_fingerprint(self, chunks: list[KnowledgeChunk] | None = None) -> str:
+        rows = chunks if chunks is not None else self._load_chunks_lightweight()
+        signature = self._corpus_signature(rows)
+        state = self._shared_state()
+        if state is not None and state.corpus_fp_signature == signature and state.corpus_fp_value is not None:
+            return state.corpus_fp_value
         digest = hashlib.sha256()
         for row in rows:
             digest.update(f"{row.source}\0{row.source_index}\0{row.content}\0".encode("utf-8"))
-        return digest.hexdigest()
+        value = digest.hexdigest()
+        if state is not None:
+            with state.lock:
+                state.corpus_fp_signature = signature
+                state.corpus_fp_value = value
+        return value
 
     def retrieve_bm25_only(self, query: str, top_k: int | None = None) -> list[SearchResult]:
         """Run the exact fallback path for evaluation and production regression gates."""
         top_k = top_k or self.settings.knowledge_top_k
         candidate_k = self._candidate_k(top_k)
-        chunks = self.db.query(KnowledgeChunk).all()
-        bm25_results = self._retrieve_bm25(query, candidate_k, chunks)
+        chunks = self._load_chunks_lightweight()
+        bm25_index = self._get_bm25_index(chunks) if chunks else None
+        bm25_results = self._retrieve_bm25(query, candidate_k, chunks, bm25_index=bm25_index)
         ranked = self._fuse_and_rerank(query, [], bm25_results, top_k)
         return self._expand_best(ranked, top_k) if ranked else []
 
@@ -325,8 +541,24 @@ class KnowledgeService:
         top_k = top_k or self.settings.knowledge_top_k
         return self._retrieve_vector(query, top_k)
 
-    def _retrieve_bm25(self, query: str, top_k: int, chunks: list[KnowledgeChunk] | None = None) -> list[SearchResult]:
-        chunks = chunks if chunks is not None else self.db.query(KnowledgeChunk).all()
+    def _retrieve_bm25(
+        self,
+        query: str,
+        top_k: int,
+        chunks: list[KnowledgeChunk] | None = None,
+        *,
+        bm25_index: _BM25Index | None = None,
+    ) -> list[SearchResult]:
+        if bm25_index is not None:
+            scores = _bm25_scores_from_index(query, bm25_index)
+            ranked = [
+                SearchResult(chunk_id, source, content, scores[chunk_id])
+                for chunk_id, source, content, _, _ in bm25_index.documents
+                if chunk_id in scores
+            ]
+            ranked.sort(key=lambda item: item.score, reverse=True)
+            return ranked[:top_k]
+        chunks = chunks if chunks is not None else self._load_chunks_lightweight()
         scores = bm25_scores(query, chunks)
         ranked = [
             SearchResult(chunk.id, chunk.source, chunk.content, scores.get(chunk.id, 0.0))
@@ -421,7 +653,13 @@ class KnowledgeService:
     def _candidate_k(self, top_k: int) -> int:
         return max(top_k, self.settings.knowledge_candidate_k)
 
-    def _retrieve_vector(self, query: str, top_k: int) -> list[SearchResult]:
+    def _retrieve_vector(
+        self,
+        query: str,
+        top_k: int,
+        *,
+        chunks_by_id: dict[int, KnowledgeChunk] | None = None,
+    ) -> list[SearchResult]:
         if not self.vector_store.can_embed:
             return []
         try:
@@ -433,7 +671,9 @@ class KnowledgeService:
             return []
         results = []
         for hit in hits:
-            chunk = self.db.get(KnowledgeChunk, hit.chunk_id) if hit.chunk_id is not None else None
+            chunk = None
+            if hit.chunk_id is not None:
+                chunk = chunks_by_id.get(hit.chunk_id) if chunks_by_id is not None else self.db.get(KnowledgeChunk, hit.chunk_id)
             if not chunk or (chunk.source, chunk.source_index, chunk.content) != (hit.source, hit.source_index, hit.content):
                 continue
             results.append(
@@ -447,20 +687,51 @@ class KnowledgeService:
         return results
 
     def _ensure_vector_index(self) -> None:
-        rows = self.db.query(KnowledgeChunk).order_by(KnowledgeChunk.source.asc(), KnowledgeChunk.source_index.asc()).all()
-        if not rows:
-            return
-        if (
-            self.vector_store.count() == len(rows)
-            and all(
-                parse_embedding(row.embedding_json, self.vector_store.fingerprint) is not None
-                for row in rows
-            )
-            and self.vector_store.has_exact_chunk_ids(rows)
-        ):
-            return
-        self._sync_vector_chunks(rows)
-        self.db.commit()
+        state = self._shared_state()
+        lock = state.lock if state is not None else threading.RLock()
+        with lock:
+            lightweight = self._load_chunks_lightweight()
+            if not lightweight:
+                return
+            signature = self._corpus_signature(lightweight)
+            if (
+                state is not None
+                and state.vector_synced_signature == signature
+                and self.vector_store.count() == len(lightweight)
+            ):
+                return
+            rows = self.db.query(KnowledgeChunk).order_by(KnowledgeChunk.source.asc(), KnowledgeChunk.source_index.asc()).all()
+            if (
+                self.vector_store.count() == len(rows)
+                and all(
+                    parse_embedding(row.embedding_json, self.vector_store.fingerprint) is not None
+                    for row in rows
+                )
+                and self.vector_store.has_exact_chunk_ids(rows)
+            ):
+                if state is not None:
+                    state.vector_synced_signature = signature
+                return
+            # Sync vectors and backfill missing DB embeddings using an isolated session
+            # so read-path retrieval never prematurely commits the caller's transaction.
+            embeddings = self._embeddings_for_chunks(rows)
+            self.vector_store.sync_chunks(rows, embeddings, take_snapshot=False)
+            try:
+                backfill_db = sessionmaker(bind=self.db.get_bind(), autoflush=False, autocommit=False)()
+                try:
+                    for row, embedding in zip(rows, embeddings):
+                        serialized = serialize_embedding(embedding, self.vector_store.fingerprint)
+                        if row.embedding_json != serialized:
+                            target = backfill_db.get(KnowledgeChunk, row.id)
+                            if target is not None:
+                                target.embedding_json = serialized
+                    backfill_db.commit()
+                finally:
+                    backfill_db.close()
+            except Exception as exc:
+                logger.warning("Knowledge embedding backfill skipped: %s", exc)
+            if state is not None:
+                state.vector_synced_signature = signature
 
     def _delete_vector_source(self, source: str) -> None:
         if not self.vector_store.can_embed:
@@ -477,15 +748,15 @@ class KnowledgeService:
             embeddings = self._embeddings_for_chunks(chunks)
             for chunk, embedding in zip(chunks, embeddings):
                 chunk.embedding_json = serialize_embedding(embedding, self.vector_store.fingerprint)
-            self.vector_store.upsert_chunks(chunks, embeddings)
+            self.vector_store.upsert_chunks(chunks, embeddings, take_snapshot=False)
         except Exception as exc:
             self._handle_vector_error("index", exc)
 
-    def _sync_vector_chunks(self, chunks: list[KnowledgeChunk]) -> None:
+    def _sync_vector_chunks(self, chunks: list[KnowledgeChunk], *, take_snapshot: bool = False) -> None:
         if not self.vector_store.can_embed:
             raise RuntimeError("vector store unavailable")
         embeddings = self._embeddings_for_chunks(chunks)
-        self.vector_store.sync_chunks(chunks, embeddings)
+        self.vector_store.sync_chunks(chunks, embeddings, take_snapshot=take_snapshot)
         for chunk, embedding in zip(chunks, embeddings):
             chunk.embedding_json = serialize_embedding(embedding, self.vector_store.fingerprint)
 
@@ -539,6 +810,7 @@ class KnowledgeService:
             return result
         neighbors = (
             self.db.query(KnowledgeChunk)
+            .options(load_only(KnowledgeChunk.content, KnowledgeChunk.source_index))
             .filter(KnowledgeChunk.source == chunk.source)
             .filter(KnowledgeChunk.source_index >= max(0, chunk.source_index - 1))
             .filter(KnowledgeChunk.source_index <= chunk.source_index + 1)
@@ -552,43 +824,56 @@ def hybrid_score(query: str, content: str) -> float:
     return token_cosine(query, content) * 0.75 + keyword_score(query, content) * 0.25
 
 
-def bm25_scores(query: str, chunks: list[KnowledgeChunk]) -> dict[int, float]:
-    query_terms = counts(tokenize(query))
-    if not query_terms or not chunks:
-        return {}
-
+def _build_bm25_index(signature: str, chunks: list[KnowledgeChunk]) -> _BM25Index:
     documents = []
     doc_freqs: dict[str, int] = {}
+    total_length = 0
     for chunk in chunks:
         if chunk.id is None:
             continue
         token_counts = counts(tokenize(chunk.content))
-        documents.append((chunk.id, token_counts, sum(token_counts.values())))
+        doc_len = sum(token_counts.values())
+        total_length += doc_len
+        documents.append((int(chunk.id), chunk.source, chunk.content, token_counts, doc_len))
         for term in token_counts:
             doc_freqs[term] = doc_freqs.get(term, 0) + 1
+    avg_len = (total_length / len(documents)) if documents else 1.0
+    return _BM25Index(
+        signature=signature,
+        documents=tuple(documents),
+        doc_freqs=doc_freqs,
+        average_length=avg_len or 1.0,
+    )
 
-    total_docs = len(documents)
-    if total_docs == 0:
+
+def _bm25_scores_from_index(query: str, index: _BM25Index) -> dict[int, float]:
+    query_terms = counts(tokenize(query))
+    total_docs = len(index.documents)
+    if not query_terms or total_docs == 0:
         return {}
-    average_length = sum(length for _, _, length in documents) / total_docs or 1.0
     k1 = 1.5
     b = 0.75
     scores: dict[int, float] = {}
-
-    for chunk_id, token_counts, doc_length in documents:
+    for chunk_id, _, _, token_counts, doc_length in index.documents:
         score = 0.0
-        length_norm = k1 * (1.0 - b + b * doc_length / average_length)
+        length_norm = k1 * (1.0 - b + b * doc_length / index.average_length)
         for term, query_frequency in query_terms.items():
             term_frequency = token_counts.get(term, 0)
             if term_frequency == 0:
                 continue
-            doc_frequency = doc_freqs.get(term, 0)
+            doc_frequency = index.doc_freqs.get(term, 0)
             idf = math.log(1.0 + (total_docs - doc_frequency + 0.5) / (doc_frequency + 0.5))
             query_boost = 1.0 + math.log(query_frequency)
             score += idf * query_boost * (term_frequency * (k1 + 1.0)) / (term_frequency + length_norm)
         if score > 0:
             scores[chunk_id] = score
     return scores
+
+
+def bm25_scores(query: str, chunks: list[KnowledgeChunk]) -> dict[int, float]:
+    if not chunks:
+        return {}
+    return _bm25_scores_from_index(query, _build_bm25_index("", chunks))
 
 
 def rerank_score(query: str, content: str, rrf_score: float) -> float:

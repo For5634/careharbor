@@ -12,39 +12,48 @@ from app.models.entities import ChatSession, UserAccount
 
 class GraphState(TypedDict):
     context: AgentContext
+    runtime: "LangGraphAgentRuntimeService"
 
 
 class LangGraphAgentRuntimeService(AgentRuntimeService):
     """LangGraph implementation of the bounded CareHarbor agent loop."""
 
     framework_name = "langgraph"
+    _compiled_graph = None
 
-    def __init__(self, db: Session, settings: Settings):
-        super().__init__(db, settings)
-        self.graph = self._build_graph()
+    def __init__(self, db: Session, settings: Settings, memory=None):
+        super().__init__(db, settings, memory=memory)
+        self.graph = self._get_compiled_graph()
 
     def run(self, user: UserAccount, session: ChatSession, original_input: str, model_input: str) -> AgentRunResult:
         context = AgentContext(user=user, session=session, original_input=original_input, model_input=model_input)
         graph_limit = self.max_steps * 3 + 2
-        state = self.graph.invoke({"context": context}, {"recursion_limit": graph_limit})
+        state = self.graph.invoke({"context": context, "runtime": self}, {"recursion_limit": graph_limit})
         return self._result(state["context"])
 
-    def _build_graph(self):
+    @classmethod
+    def _get_compiled_graph(cls):
+        if cls._compiled_graph is None:
+            cls._compiled_graph = cls._build_graph()
+        return cls._compiled_graph
+
+    @classmethod
+    def _build_graph(cls):
         from langgraph.graph import END, StateGraph
 
         graph = StateGraph(GraphState)
-        graph.add_node("controller", self._controller_node)
-        graph.add_node("memory", self._memory_node)
-        graph.add_node("supervisor", self._supervisor_node)
-        graph.add_node("knowledge", self._knowledge_node)
-        graph.add_node("risk_guardian", self._risk_guardian_node)
-        graph.add_node("companion", self._companion_node)
-        graph.add_node("counselor", self._counselor_node)
+        graph.add_node("controller", cls._controller_node)
+        graph.add_node("memory", cls._memory_node)
+        graph.add_node("supervisor", cls._supervisor_node)
+        graph.add_node("knowledge", cls._knowledge_node)
+        graph.add_node("risk_guardian", cls._risk_guardian_node)
+        graph.add_node("companion", cls._companion_node)
+        graph.add_node("counselor", cls._counselor_node)
 
         graph.set_entry_point("controller")
         graph.add_conditional_edges(
             "controller",
-            self._select_next_agent,
+            cls._select_next_agent,
             {
                 "memory": "memory",
                 "supervisor": "supervisor",
@@ -63,31 +72,38 @@ class LangGraphAgentRuntimeService(AgentRuntimeService):
         graph.add_edge("counselor", "controller")
         return graph.compile()
 
-    def _controller_node(self, state: GraphState) -> GraphState:
+    @staticmethod
+    def _controller_node(state: GraphState) -> GraphState:
         return state
 
-    def _memory_node(self, state: GraphState) -> GraphState:
-        self._run_agent(state, self.memory_agent)
+    @staticmethod
+    def _memory_node(state: GraphState) -> GraphState:
+        state["runtime"]._run_agent(state, state["runtime"].memory_agent)
         return state
 
-    def _supervisor_node(self, state: GraphState) -> GraphState:
-        self._run_agent(state, self.supervisor_agent)
+    @staticmethod
+    def _supervisor_node(state: GraphState) -> GraphState:
+        state["runtime"]._run_agent(state, state["runtime"].supervisor_agent)
         return state
 
-    def _knowledge_node(self, state: GraphState) -> GraphState:
-        self._run_agent(state, self.knowledge_agent)
+    @staticmethod
+    def _knowledge_node(state: GraphState) -> GraphState:
+        state["runtime"]._run_agent(state, state["runtime"].knowledge_agent)
         return state
 
-    def _risk_guardian_node(self, state: GraphState) -> GraphState:
-        self._run_agent(state, self.risk_guardian_agent)
+    @staticmethod
+    def _risk_guardian_node(state: GraphState) -> GraphState:
+        state["runtime"]._run_agent(state, state["runtime"].risk_guardian_agent)
         return state
 
-    def _companion_node(self, state: GraphState) -> GraphState:
-        self._run_agent(state, self.companion_agent)
+    @staticmethod
+    def _companion_node(state: GraphState) -> GraphState:
+        state["runtime"]._run_agent(state, state["runtime"].companion_agent)
         return state
 
-    def _counselor_node(self, state: GraphState) -> GraphState:
-        self._run_agent(state, self.counselor_agent)
+    @staticmethod
+    def _counselor_node(state: GraphState) -> GraphState:
+        state["runtime"]._run_agent(state, state["runtime"].counselor_agent)
         return state
 
     def _run_agent(self, state: GraphState, agent) -> None:
@@ -100,9 +116,11 @@ class LangGraphAgentRuntimeService(AgentRuntimeService):
         if not ran and len(context.steps) == before:
             context.finished = True
 
-    def _select_next_agent(self, state: GraphState) -> str:
+    @staticmethod
+    def _select_next_agent(state: GraphState) -> str:
         context = state["context"]
-        if context.finished or len(context.steps) >= self.max_steps:
+        runtime = state["runtime"]
+        if context.finished or len(context.steps) >= runtime.max_steps:
             return "end"
         if not context.memory_loaded:
             return "memory"

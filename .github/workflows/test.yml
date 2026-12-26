@@ -15,11 +15,14 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install dependencies
+        id: install
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
-      - name: Compile app and tests
-        run: python -m compileall app tests
+      - name: Compile app, tests, and scripts
+        run: python -m compileall -q app tests run_studio.py scripts
+      - name: Check frontend JavaScript syntax
+        run: node --check app/static/app.js app/static/student.js app/static/admin.js
       - name: Run unit tests
         env:
           AI_PROVIDER: mock
@@ -35,16 +38,16 @@ jobs:
           KNOWLEDGE_VECTOR_ENABLED: "false"
         run: python -m pytest app/eval_suite/tests -q
       - name: Run engineering harness
-        if: always()
+        if: ${{ (success() || failure()) && steps.install.outcome == 'success' }}
         run: python -m app.harness.runner
       - name: Offline evaluation strict gates
-        if: always()
+        if: ${{ (success() || failure()) && steps.install.outcome == 'success' }}
         env:
           DATABASE_URL: "sqlite:///:memory:"
           AI_PROVIDER: mock
         run: python -m app.eval_suite --strict
       - name: Save offline metrics and harness reports
-        if: always()
+        if: ${{ (success() || failure()) && steps.install.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: offline-evaluation

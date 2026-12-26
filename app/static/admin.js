@@ -10,10 +10,14 @@ const state = {
   cases: [],
   reportRiskFilter: "ALL",
   traceRiskFilter: "ALL",
-  caseNotes: new Map()
+  caseNotes: new Map(),
+  caseNoteSeq: new Map(),
+  conversationSeq: 0,
+  conversationController: null
 };
 
 const AUTO_LOAD_CASE_NOTES_LIMIT = 3;
+const ADMIN_PAGE_LIMIT = 200;
 
 const els = {
   serviceState: document.querySelector("#serviceState"),
@@ -93,7 +97,11 @@ function authHeader() {
 }
 
 async function api(path, options = {}) {
-  const headers = { ...(options.headers || {}), Authorization: authHeader() };
+  const authorization = authHeader();
+  if (!authorization) {
+    throw Object.assign(new Error("未登录"), { status: 401 });
+  }
+  const headers = { ...(options.headers || {}), Authorization: authorization };
   const response = await fetch(path, { ...options, headers });
   if (!response.ok) {
     if (response.status === 401) {
@@ -252,54 +260,75 @@ function renderAgentOverview(status) {
   }
 }
 
+async function fetchJsonPanel(path) {
+  const response = await api(path);
+  return response.json();
+}
+
 async function loadAdminDashboard() {
-  const [reportsRes, casesRes, excelRes, alertsRes, tracesRes, jobsRes, auditsRes, dlqRes] = await Promise.all([
-    api("/api/admin/reports"),
-    api("/api/admin/cases"),
-    api("/api/admin/excel-records"),
-    api("/api/admin/alerts"),
-    api("/api/admin/agent-traces"),
-    api("/api/admin/tool-jobs"),
-    api("/api/admin/tool-audits"),
-    api("/api/admin/dead-letters")
+  const reportQuery = state.reportRiskFilter !== "ALL"
+    ? `/api/admin/reports?limit=${ADMIN_PAGE_LIMIT}&riskLevel=${encodeURIComponent(state.reportRiskFilter)}`
+    : `/api/admin/reports?limit=${ADMIN_PAGE_LIMIT}`;
+  const traceQuery = state.traceRiskFilter !== "ALL"
+    ? `/api/admin/agent-traces?limit=${ADMIN_PAGE_LIMIT}&riskLevel=${encodeURIComponent(state.traceRiskFilter)}`
+    : `/api/admin/agent-traces?limit=${ADMIN_PAGE_LIMIT}`;
+
+  const results = await Promise.allSettled([
+    fetchJsonPanel(reportQuery),
+    fetchJsonPanel(`/api/admin/cases?limit=${ADMIN_PAGE_LIMIT}`),
+    fetchJsonPanel(`/api/admin/excel-records?limit=${ADMIN_PAGE_LIMIT}`),
+    fetchJsonPanel(`/api/admin/alerts?limit=${ADMIN_PAGE_LIMIT}`),
+    fetchJsonPanel(traceQuery),
+    fetchJsonPanel(`/api/admin/tool-jobs?limit=${ADMIN_PAGE_LIMIT}`),
+    fetchJsonPanel(`/api/admin/tool-audits?limit=${ADMIN_PAGE_LIMIT}`),
+    fetchJsonPanel(`/api/admin/dead-letters?limit=${ADMIN_PAGE_LIMIT}`)
   ]);
 
-  const [reports, cases, excel, alerts, traces, jobs, audits, deadLetters] = await Promise.all([
-    reportsRes.json(),
-    casesRes.json(),
-    excelRes.json(),
-    alertsRes.json(),
-    tracesRes.json(),
-    jobsRes.json(),
-    auditsRes.json(),
-    dlqRes.json()
-  ]);
+  const [reportsRes, casesRes, excelRes, alertsRes, tracesRes, jobsRes, auditsRes, dlqRes] = results;
+
+  const reports = reportsRes.status === "fulfilled" ? reportsRes.value : state.reports;
+  const cases = casesRes.status === "fulfilled" ? casesRes.value : state.cases;
+  const excel = excelRes.status === "fulfilled" ? excelRes.value : [];
+  const alerts = alertsRes.status === "fulfilled" ? alertsRes.value : [];
+  const traces = tracesRes.status === "fulfilled" ? tracesRes.value : state.traces;
+  const jobs = jobsRes.status === "fulfilled" ? jobsRes.value : [];
+  const audits = auditsRes.status === "fulfilled" ? auditsRes.value : [];
+  const deadLetters = dlqRes.status === "fulfilled" ? dlqRes.value : [];
 
   state.reports = reports;
   state.cases = cases;
   state.traces = traces;
 
-  els.metricReports.textContent = reports.length;
-  els.metricHigh.textContent = reports.filter((item) => item.riskLevel === "HIGH").length;
-  els.metricCases.textContent = cases.length;
-  els.metricExcel.textContent = excel.length;
-  els.metricAlerts.textContent = alerts.length;
-  els.metricTraces.textContent = `${traces.length} / ${deadLetters.length}`;
+  // Prune case note caches for cases no longer in the active list.
+  const activeCaseIds = new Set(cases.map((item) => item.id));
+  for (const key of Array.from(state.caseNotes.keys())) {
+    if (!activeCaseIds.has(key)) {
+      state.caseNotes.delete(key);
+      state.caseNoteSeq.delete(key);
+    }
+  }
+
+  els.metricReports.textContent = reportsRes.status === "fulfilled" ? String(reports.length) : "-";
+  els.metricHigh.textContent = reportsRes.status === "fulfilled" ? String(reports.filter((item) => item.riskLevel === "HIGH").length) : "-";
+  els.metricCases.textContent = casesRes.status === "fulfilled" ? String(cases.length) : "-";
+  els.metricExcel.textContent = excelRes.status === "fulfilled" ? String(excel.length) : "-";
+  els.metricAlerts.textContent = alertsRes.status === "fulfilled" ? String(alerts.length) : "-";
+  els.metricTraces.textContent = `${tracesRes.status === "fulfilled" ? traces.length : "-"} / ${dlqRes.status === "fulfilled" ? deadLetters.length : "-"}`;
 
   els.tabBadgeCases.textContent = `${cases.length}/${reports.length}`;
   els.tabBadgeTraces.textContent = String(traces.length);
   els.tabBadgeTools.textContent = deadLetters.length > 0 ? `${jobs.length} · DLQ ${deadLetters.length}` : String(jobs.length);
 
-  els.casesSummary.textContent = `${cases.length} 个个案`;
-  els.jobsSummary.textContent = `${jobs.length} 个任务`;
-  els.auditsSummary.textContent = `${audits.length} 条审计`;
+  els.casesSummary.textContent = casesRes.status === "fulfilled" ? `${cases.length} 个个案` : `个案读取失败：${casesRes.reason?.message || "未知错误"}`;
+  els.jobsSummary.textContent = jobsRes.status === "fulfilled" ? `${jobs.length} 个任务` : `任务读取失败：${jobsRes.reason?.message || "未知错误"}`;
+  els.auditsSummary.textContent = auditsRes.status === "fulfilled" ? `${audits.length} 条审计` : `审计读取失败：${auditsRes.reason?.message || "未知错误"}`;
 
-  renderCases(cases);
-  renderReports(reports);
-  renderTraces(traces);
-  renderDeadLetters(deadLetters);
-  renderToolJobs(jobs);
-  renderToolAudits(audits);
+  if (casesRes.status === "fulfilled") renderCases(cases);
+  if (reportsRes.status === "fulfilled") renderReports(reports);
+  if (tracesRes.status === "fulfilled") renderTraces(traces);
+  if (dlqRes.status === "fulfilled") renderDeadLetters(deadLetters);
+  if (jobsRes.status === "fulfilled") renderToolJobs(jobs);
+  if (auditsRes.status === "fulfilled") renderToolAudits(audits);
 }
 
 /* ---------- Tab 1: Cases & Reports ---------- */
@@ -343,7 +372,8 @@ function renderCases(cases) {
     handoffPre.textContent = item.handoffSummary || "无交接摘要";
     handoffDetails.append(handoffSummary, handoffPre);
 
-    const shouldAutoLoad = index < AUTO_LOAD_CASE_NOTES_LIMIT || state.caseNotes.has(item.id);
+    const shouldAutoLoad = index < AUTO_LOAD_CASE_NOTES_LIMIT;
+    const cachedNotes = state.caseNotes.get(item.id);
 
     const actionRow = document.createElement("div");
     actionRow.className = "case-actions";
@@ -356,7 +386,7 @@ function renderCases(cases) {
     const refreshNotesBtn = document.createElement("button");
     refreshNotesBtn.type = "button";
     refreshNotesBtn.className = "ghost btn-sm";
-    refreshNotesBtn.textContent = shouldAutoLoad ? "刷新跟进记录" : "加载跟进记录";
+    refreshNotesBtn.textContent = shouldAutoLoad || cachedNotes ? "刷新跟进记录" : "加载跟进记录";
 
     const statusMsg = document.createElement("span");
     statusMsg.className = "hint";
@@ -370,7 +400,11 @@ function renderCases(cases) {
     notesTitle.textContent = "跟进记录（NOTES）";
     const notesList = document.createElement("div");
     notesList.className = "case-notes-list";
-    notesList.textContent = shouldAutoLoad ? "正在加载跟进记录..." : "按需加载：点击上方「加载跟进记录」查看历史记录。";
+    if (cachedNotes) {
+      renderCaseNotesList(notesList, cachedNotes);
+    } else {
+      notesList.textContent = shouldAutoLoad ? "正在加载跟进记录..." : "按需加载：点击上方「加载跟进记录」查看历史记录。";
+    }
     notesWrap.append(notesTitle, notesList);
 
     const noteForm = document.createElement("form");
@@ -396,9 +430,15 @@ function renderCases(cases) {
           body: JSON.stringify({ note: "" })
         });
         statusMsg.textContent = "已确认接手";
-        await loadAdminDashboard();
       } catch (error) {
         statusMsg.textContent = `确认失败：${error.message}`;
+        ackBtn.disabled = false;
+        return;
+      }
+      try {
+        await loadAdminDashboard();
+      } catch (refreshError) {
+        statusMsg.textContent = `已确认接手（列表刷新失败：${refreshError.message}）`;
         ackBtn.disabled = false;
       }
     });
@@ -440,13 +480,18 @@ function renderCases(cases) {
 }
 
 async function loadCaseNotes(caseId, container, feedbackEl = null) {
+  const seq = (state.caseNoteSeq.get(caseId) || 0) + 1;
+  state.caseNoteSeq.set(caseId, seq);
   try {
     const response = await api(`/api/admin/cases/${caseId}/notes`);
     const notes = await response.json();
+    if (state.caseNoteSeq.get(caseId) !== seq) return;
     state.caseNotes.set(caseId, notes);
+    if (!container.isConnected) return;
     renderCaseNotesList(container, notes);
     if (feedbackEl) feedbackEl.textContent = `共 ${notes.length} 条跟进记录`;
   } catch (error) {
+    if (state.caseNoteSeq.get(caseId) !== seq || !container.isConnected) return;
     container.textContent = `跟进记录读取失败：${error.message}`;
   }
 }
@@ -490,7 +535,7 @@ async function downloadExcelLedger() {
     document.body.append(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     els.excelDownloadState.textContent = `下载成功（${Math.max(1, Math.round(blob.size / 1024))} KB）`;
   } catch (error) {
     els.excelDownloadState.textContent = `无法下载：${error.message}`;
@@ -502,7 +547,7 @@ async function downloadExcelLedger() {
 function renderReports(reports) {
   const filter = state.reportRiskFilter;
   const filtered = filter === "ALL" ? reports : reports.filter((item) => (item.riskLevel || "").toUpperCase() === filter);
-  els.reportsSummary.textContent = filter === "ALL" ? `${reports.length} 条报告` : `筛选 ${filter}：${filtered.length}/${reports.length} 条`;
+  els.reportsSummary.textContent = filter === "ALL" ? `${reports.length} 条报告` : `筛选 ${filter}：${filtered.length} 条`;
   els.reports.innerHTML = "";
   if (!filtered.length) {
     els.reports.innerHTML = `<div class="empty small"><strong>暂无匹配报告</strong><p>当前筛选条件下没有报告记录。</p></div>`;
@@ -544,16 +589,26 @@ async function loadConversation(sessionId) {
     els.conversationState.textContent = "该报告缺少会话 ID";
     return;
   }
+  if (state.conversationController) {
+    state.conversationController.abort();
+  }
+  const controller = new AbortController();
+  state.conversationController = controller;
+  const seq = ++state.conversationSeq;
   els.conversationState.textContent = "正在读取...";
   els.conversationDetail.innerHTML = `<div class="empty small"><strong>加载中</strong><p>正在读取历史消息。</p></div>`;
   for (const card of els.reports.querySelectorAll(".report")) {
     card.classList.toggle("active", card.dataset.sessionId === sessionId);
   }
   try {
-    const response = await api(`/api/admin/conversations/${encodeURIComponent(sessionId)}`);
+    const response = await api(`/api/admin/conversations/${encodeURIComponent(sessionId)}`, {
+      signal: controller.signal
+    });
     const conversation = await response.json();
+    if (seq !== state.conversationSeq) return;
     renderConversation(conversation);
   } catch (error) {
+    if (error.name === "AbortError" || seq !== state.conversationSeq) return;
     els.conversationState.textContent = "读取失败";
     els.conversationDetail.innerHTML = "";
     const empty = document.createElement("div");
@@ -771,7 +826,7 @@ function renderTraceDetail(trace) {
       row.append(left);
 
       const desc = document.createElement("p");
-      desc.textContent = item.message || item.detail || "";
+      desc.textContent = item.message || item.observation || item.detail || "";
       li.append(row);
       if (desc.textContent) li.append(desc);
       list.append(li);
@@ -886,9 +941,15 @@ function renderDeadLetters(deadLetters) {
         const res = await api(`/api/admin/dead-letters/${dlq.id}/retry`, { method: "POST" });
         const job = await res.json();
         els.dlqActionState.textContent = `死信 #${dlq.id} 已重置 Job #${job.id} 为 ${job.status} 并写入审计日志`;
-        await loadAdminDashboard();
       } catch (error) {
         els.dlqActionState.textContent = `重试失败：${error.message}`;
+        retryBtn.disabled = false;
+        return;
+      }
+      try {
+        await loadAdminDashboard();
+      } catch (refreshError) {
+        els.dlqActionState.textContent += `（列表刷新失败：${refreshError.message}）`;
         retryBtn.disabled = false;
       }
     });
@@ -1068,6 +1129,8 @@ async function uploadKnowledgeFile(event) {
     els.knowledgeUploadState.textContent = "请先选择文件";
     return;
   }
+  const submitBtn = els.knowledgeUploadForm?.querySelector('button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
   const data = new FormData();
   data.append("file", file);
   els.knowledgeUploadState.textContent = "正在切分入库...";
@@ -1079,6 +1142,8 @@ async function uploadKnowledgeFile(event) {
     loadKnowledgeStatus();
   } catch (error) {
     els.knowledgeUploadState.textContent = `上传失败：${error.message}`;
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 }
 
@@ -1105,6 +1170,7 @@ async function runKnowledgeAction(kind) {
 }
 
 function logout() {
+  if (state.conversationController) state.conversationController.abort();
   clearAuth();
   window.location.assign("/");
 }
@@ -1127,11 +1193,29 @@ for (const btn of els.tabButtons) {
 }
 bindRiskFilterBar(els.reportRiskFilters, (risk) => {
   state.reportRiskFilter = risk;
-  renderReports(state.reports);
+  const query = risk === "ALL"
+    ? `/api/admin/reports?limit=${ADMIN_PAGE_LIMIT}`
+    : `/api/admin/reports?limit=${ADMIN_PAGE_LIMIT}&riskLevel=${encodeURIComponent(risk)}`;
+  fetchJsonPanel(query)
+    .then((reports) => {
+      if (state.reportRiskFilter !== risk) return;
+      state.reports = reports;
+      renderReports(reports);
+    })
+    .catch(() => renderReports(state.reports));
 });
 bindRiskFilterBar(els.traceRiskFilters, (risk) => {
   state.traceRiskFilter = risk;
-  renderTraces(state.traces);
+  const query = risk === "ALL"
+    ? `/api/admin/agent-traces?limit=${ADMIN_PAGE_LIMIT}`
+    : `/api/admin/agent-traces?limit=${ADMIN_PAGE_LIMIT}&riskLevel=${encodeURIComponent(risk)}`;
+  fetchJsonPanel(query)
+    .then((traces) => {
+      if (state.traceRiskFilter !== risk) return;
+      state.traces = traces;
+      renderTraces(traces);
+    })
+    .catch(() => renderTraces(state.traces));
 });
 els.switchAccount.addEventListener("click", logout);
 els.refreshAdmin.addEventListener("click", () => {

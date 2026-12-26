@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
 import time
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
 
 from app.agents.harness import DuplicateTurn, CareHarborAgentHarness
@@ -13,7 +14,8 @@ from app.core.config import Settings
 from app.core.enums import RiskLevel
 from app.models.entities import UserAccount
 from app.schemas.dtos import ChatRequest, ChatStreamEvent
-from app.services.ai import AiClient, split_text, has_high_risk_signal
+from app.services.agent_models import AgentModelRegistry
+from app.services.ai import split_text, has_high_risk_signal
 
 
 logger = logging.getLogger(__name__)
@@ -23,7 +25,7 @@ class ChatService:
     def __init__(self, db: Session, settings: Settings):
         self.db = db
         self.settings = settings
-        self.ai = AiClient(settings)
+        self.ai = AgentModelRegistry(settings).client_for("ResponseAgent")
         self.agent_harness = CareHarborAgentHarness(db, settings)
         self.last_stream_telemetry: dict[str, float | str] | None = None
 
@@ -113,9 +115,54 @@ class ChatService:
         finally:
             if not finished and harness_completed and hasattr(self.agent_harness, "interrupt"):
                 try:
-                    await run_in_threadpool(self.agent_harness.interrupt)
-                except Exception:
+                    await asyncio.shield(run_in_threadpool(self.agent_harness.interrupt))
+                except BaseException:
                     logger.error("Failed to persist stream interruption")
+
+
+async def managed_chat_stream(bind, user_id: int, request: ChatRequest, settings: Settings):
+    """Own a dedicated SQLAlchemy Session for the full StreamingResponse lifetime.
+
+    FastAPI closes request-scoped Depends(get_db) sessions before StreamingResponse
+    starts iterating. Opening and closing a dedicated session here prevents pool
+    leaks, detached ORM instances, and event-loop blocking during setup.
+    """
+    factory = sessionmaker(bind=bind, autoflush=False, autocommit=False)
+    stream_db = factory()
+    try:
+        def _init_turn():
+            stream_user = stream_db.get(UserAccount, user_id)
+            if stream_user is None:
+                raise ValueError("User not found")
+            return stream_user, ChatService(stream_db, settings)
+
+        stream_user, service = await run_in_threadpool(_init_turn)
+        async for chunk in service.stream_chat(stream_user, request):
+            yield chunk
+    except Exception as exc:
+        logger.error("Managed chat stream setup failed (%s)", type(exc).__name__)
+        if has_high_risk_signal(getattr(request, "message", "")):
+            yield sse(
+                "token",
+                ChatStreamEvent(
+                    type="token",
+                    sessionId=request.sessionId,
+                    content=high_risk_safe_response(),
+                ).model_dump(),
+            )
+        yield sse(
+            "error",
+            ChatStreamEvent(
+                type="error",
+                sessionId=request.sessionId,
+                message="本轮服务异常，记录可能未保存，请稍后重试。",
+            ).model_dump(),
+        )
+    finally:
+        try:
+            await asyncio.shield(run_in_threadpool(stream_db.close))
+        except BaseException:
+            stream_db.close()
 
 
 async def student_tokens(stream):

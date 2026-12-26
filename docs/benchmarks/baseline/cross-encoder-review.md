@@ -52,4 +52,4 @@
 
 本地 CUDA 批推理 3904 对，批量 8，耗时 27.27 秒，不包含模型加载。不能据此推算在线请求延迟。候选池以保留上阶段前四为起点，其余按三路轮流补满。40 题此前已用于误拒修复，不是新一轮盲测。两种重排均未获准替代生产流程。
 
-[逐块审核记录](content-review.md) · [逐题结果](cross.json) · [模型打分](scores.json) · [默认服务验证](default/benchmark.md)
+> 说明：原始离线产物（`content-review.md`、`cross.json`、`scores.json`、`default/benchmark.md`）因体量及本地复现路径差异未随 Git 仓库提交，仅保留本评审结论与汇总指标。

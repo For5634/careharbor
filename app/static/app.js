@@ -84,7 +84,19 @@ async function resumeExistingLogin() {
   }
 }
 
+let loginInFlight = false;
+
+function setLoginDisabled(disabled) {
+  const submitBtn = els.loginForm?.querySelector('button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = disabled;
+  if (els.demoStudentBtn) els.demoStudentBtn.disabled = disabled;
+  if (els.demoAdminBtn) els.demoAdminBtn.disabled = disabled;
+}
+
 async function submitLogin(username, password) {
+  if (loginInFlight) return;
+  loginInFlight = true;
+  setLoginDisabled(true);
   els.loginState.textContent = "正在登录...";
   try {
     const response = await fetch("/api/auth/login", {
@@ -93,8 +105,14 @@ async function submitLogin(username, password) {
       body: JSON.stringify({ username, password })
     });
     if (!response.ok) {
-      const text = await response.text();
-      throw new Error(text || `${response.status} ${response.statusText}`);
+      let detail = "";
+      try {
+        const body = await response.json();
+        detail = body.detail || JSON.stringify(body);
+      } catch {
+        detail = await response.text();
+      }
+      throw new Error(detail || `${response.status} ${response.statusText}`);
     }
     const session = await response.json();
     saveAuth(session.accessToken, session.profile);
@@ -103,6 +121,9 @@ async function submitLogin(username, password) {
   } catch (error) {
     sessionStorage.removeItem(AUTH_KEY);
     els.loginState.textContent = `登录失败：${error.message}`;
+  } finally {
+    loginInFlight = false;
+    setLoginDisabled(false);
   }
 }
 

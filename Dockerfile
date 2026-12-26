@@ -1,21 +1,42 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-WORKDIR /app
+WORKDIR /build
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential curl \
+    && apt-get install -y --no-install-recommends build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
 
-COPY app ./app
-COPY skills ./skills
-COPY run_studio.py ./run_studio.py
-COPY models/careharbor-qwen2.5-7b-ft/Modelfile ./models/careharbor-qwen2.5-7b-ft/Modelfile
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:${PATH}"
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system careharbor \
+    && useradd --system --gid careharbor --home-dir /app --shell /usr/sbin/nologin careharbor
+
+COPY --from=builder /opt/venv /opt/venv
+COPY --chown=careharbor:careharbor app ./app
+COPY --chown=careharbor:careharbor skills ./skills
+COPY --chown=careharbor:careharbor run_studio.py ./run_studio.py
+COPY --chown=careharbor:careharbor models/careharbor-qwen2.5-7b-ft/Modelfile ./models/careharbor-qwen2.5-7b-ft/Modelfile
+
+RUN mkdir -p /app/data && chown -R careharbor:careharbor /app/data
+
+USER careharbor
 
 EXPOSE 8080 7860
 

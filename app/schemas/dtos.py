@@ -1,9 +1,17 @@
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Optional
+from datetime import datetime, timezone
+from typing import Annotated, Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PlainSerializer
+
+
+def _serialize_utc(value: datetime) -> str:
+    aware = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return aware.isoformat().replace("+00:00", "Z")
+
+
+UtcDatetime = Annotated[datetime, PlainSerializer(_serialize_utc, return_type=str, when_used="json")]
 
 
 class ChatRequest(BaseModel):
@@ -36,7 +44,7 @@ class KnowledgeIngestResponse(BaseModel):
 
 class StudentReportResponse(BaseModel):
     sessionId: str
-    createdAt: datetime
+    createdAt: UtcDatetime
 
 
 class ReportResponse(BaseModel):
@@ -51,13 +59,13 @@ class ReportResponse(BaseModel):
     riskLevel: str
     confidence: float
     summary: str
-    createdAt: datetime
+    createdAt: UtcDatetime
 
 
 class ConversationMessageResponse(BaseModel):
     role: str
     content: str
-    createdAt: datetime
+    createdAt: UtcDatetime
 
 
 class ConversationResponse(BaseModel):
@@ -71,7 +79,7 @@ class ToolRecordResponse(BaseModel):
     reportId: int
     status: str
     message: str
-    createdAt: datetime
+    createdAt: UtcDatetime
     channel: Optional[str] = None
     recipient: Optional[str] = None
     filePath: Optional[str] = None
@@ -86,9 +94,9 @@ class RiskCaseResponse(BaseModel):
     summary: str
     handoffSummary: str
     acknowledgedBy: Optional[str] = None
-    acknowledgedAt: Optional[datetime] = None
-    createdAt: datetime
-    updatedAt: datetime
+    acknowledgedAt: Optional[UtcDatetime] = None
+    createdAt: UtcDatetime
+    updatedAt: UtcDatetime
 
 
 class CaseNoteResponse(BaseModel):
@@ -96,7 +104,7 @@ class CaseNoteResponse(BaseModel):
     caseId: int
     actor: str
     note: str
-    createdAt: datetime
+    createdAt: UtcDatetime
 
 
 class CaseAckRequest(BaseModel):
@@ -115,10 +123,10 @@ class ToolJobResponse(BaseModel):
     attempts: int
     maxAttempts: int
     dependsOnJobId: Optional[int] = None
-    runAfter: datetime
+    runAfter: UtcDatetime
     lastError: str
-    createdAt: datetime
-    updatedAt: datetime
+    createdAt: UtcDatetime
+    updatedAt: UtcDatetime
 
 
 class DeadLetterResponse(BaseModel):
@@ -128,7 +136,7 @@ class DeadLetterResponse(BaseModel):
     kind: str
     reason: str
     payload: str
-    createdAt: datetime
+    createdAt: UtcDatetime
 
 
 class AgentRunTraceResponse(BaseModel):
@@ -145,7 +153,7 @@ class AgentRunTraceResponse(BaseModel):
     retrievedKnowledge: list[dict[str, Any]]
     responseMessages: list[dict[str, Any]]
     assessment: dict[str, Any]
-    createdAt: datetime
+    createdAt: UtcDatetime
 
 
 class ToolAuditResponse(BaseModel):
@@ -158,8 +166,8 @@ class ToolAuditResponse(BaseModel):
     status: str
     reason: str
     payload: dict[str, Any]
-    createdAt: datetime
-    updatedAt: datetime
+    createdAt: UtcDatetime
+    updatedAt: UtcDatetime
 
 
 class AiMessage(BaseModel):

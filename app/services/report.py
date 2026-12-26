@@ -10,23 +10,48 @@ class ReportService:
     def __init__(self, db: Session):
         self.db = db
 
-    def latest_reports(self, user_id: int | None = None) -> list[ReportResponse]:
-        query = self.db.query(PsychologicalReport).order_by(PsychologicalReport.created_at.desc())
+    @staticmethod
+    def _clamp_window(limit: int, offset: int) -> tuple[int, int]:
+        return max(1, min(int(limit), 500)), max(0, int(offset))
+
+    def latest_reports(
+        self,
+        user_id: int | None = None,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        risk_level: str | None = None,
+        intent: str | None = None,
+    ) -> list[ReportResponse]:
+        safe_limit, safe_offset = self._clamp_window(limit, offset)
+        query = self.db.query(PsychologicalReport).order_by(PsychologicalReport.created_at.desc(), PsychologicalReport.id.desc())
         if user_id is not None:
             query = query.filter(PsychologicalReport.user_id == user_id)
-        rows = query.limit(100).all()
+        if risk_level:
+            query = query.filter(PsychologicalReport.risk_level == risk_level.strip().upper())
+        if intent:
+            query = query.filter(PsychologicalReport.intent == intent.strip().upper())
+        rows = query.offset(safe_offset).limit(safe_limit).all()
         users, sessions = self._preload_users_and_sessions(rows)
         return [self._report_response(item, users.get(item.user_id), sessions.get(item.session_id)) for item in rows]
 
-    def excel_records(self) -> list[ToolRecordResponse]:
-        rows = self.db.query(ExcelRecord).order_by(ExcelRecord.created_at.desc()).limit(100).all()
+    def excel_records(self, *, limit: int = 100, offset: int = 0, status: str | None = None) -> list[ToolRecordResponse]:
+        safe_limit, safe_offset = self._clamp_window(limit, offset)
+        query = self.db.query(ExcelRecord).order_by(ExcelRecord.created_at.desc(), ExcelRecord.id.desc())
+        if status:
+            query = query.filter(ExcelRecord.status == status.strip().upper())
+        rows = query.offset(safe_offset).limit(safe_limit).all()
         return [
             ToolRecordResponse(id=row.id, reportId=row.report_id, status=row.status, message=row.message, createdAt=row.created_at, filePath=row.file_path)
             for row in rows
         ]
 
-    def alert_records(self) -> list[ToolRecordResponse]:
-        rows = self.db.query(AlertRecord).order_by(AlertRecord.created_at.desc()).limit(100).all()
+    def alert_records(self, *, limit: int = 100, offset: int = 0, status: str | None = None) -> list[ToolRecordResponse]:
+        safe_limit, safe_offset = self._clamp_window(limit, offset)
+        query = self.db.query(AlertRecord).order_by(AlertRecord.created_at.desc(), AlertRecord.id.desc())
+        if status:
+            query = query.filter(AlertRecord.status == status.strip().upper())
+        rows = query.offset(safe_offset).limit(safe_limit).all()
         return [
             ToolRecordResponse(
                 id=row.id,
@@ -40,8 +65,21 @@ class ReportService:
             for row in rows
         ]
 
-    def risk_cases(self) -> list[RiskCaseResponse]:
-        rows = self.db.query(RiskCase).order_by(RiskCase.updated_at.desc()).limit(100).all()
+    def risk_cases(
+        self,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        risk_level: str | None = None,
+        status: str | None = None,
+    ) -> list[RiskCaseResponse]:
+        safe_limit, safe_offset = self._clamp_window(limit, offset)
+        query = self.db.query(RiskCase).order_by(RiskCase.updated_at.desc(), RiskCase.id.desc())
+        if risk_level:
+            query = query.filter(RiskCase.risk_level == risk_level.strip().upper())
+        if status:
+            query = query.filter(RiskCase.status == status.strip().upper())
+        rows = query.offset(safe_offset).limit(safe_limit).all()
         return [
             RiskCaseResponse(
                 id=row.id,
@@ -66,8 +104,12 @@ class ReportService:
             for row in rows
         ]
 
-    def tool_jobs(self) -> list[ToolJobResponse]:
-        rows = self.db.query(ToolJob).order_by(ToolJob.created_at.desc()).limit(100).all()
+    def tool_jobs(self, *, limit: int = 100, offset: int = 0, status: str | None = None) -> list[ToolJobResponse]:
+        safe_limit, safe_offset = self._clamp_window(limit, offset)
+        query = self.db.query(ToolJob).order_by(ToolJob.created_at.desc(), ToolJob.id.desc())
+        if status:
+            query = query.filter(ToolJob.status == status.strip().upper())
+        rows = query.offset(safe_offset).limit(safe_limit).all()
         return [
             ToolJobResponse(
                 id=row.id,
@@ -85,8 +127,15 @@ class ReportService:
             for row in rows
         ]
 
-    def dead_letters(self) -> list[DeadLetterResponse]:
-        rows = self.db.query(DeadLetterRecord).order_by(DeadLetterRecord.created_at.desc()).limit(100).all()
+    def dead_letters(self, *, limit: int = 100, offset: int = 0) -> list[DeadLetterResponse]:
+        safe_limit, safe_offset = self._clamp_window(limit, offset)
+        rows = (
+            self.db.query(DeadLetterRecord)
+            .order_by(DeadLetterRecord.created_at.desc(), DeadLetterRecord.id.desc())
+            .offset(safe_offset)
+            .limit(safe_limit)
+            .all()
+        )
         return [
             DeadLetterResponse(
                 id=row.id,
@@ -100,8 +149,21 @@ class ReportService:
             for row in rows
         ]
 
-    def agent_run_traces(self) -> list[AgentRunTraceResponse]:
-        rows = self.db.query(AgentRunTrace).order_by(AgentRunTrace.created_at.desc()).limit(100).all()
+    def agent_run_traces(
+        self,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        risk_level: str | None = None,
+        intent: str | None = None,
+    ) -> list[AgentRunTraceResponse]:
+        safe_limit, safe_offset = self._clamp_window(limit, offset)
+        query = self.db.query(AgentRunTrace).order_by(AgentRunTrace.created_at.desc(), AgentRunTrace.id.desc())
+        if risk_level:
+            query = query.filter(AgentRunTrace.risk_level == risk_level.strip().upper())
+        if intent:
+            query = query.filter(AgentRunTrace.intent == intent.strip().upper())
+        rows = query.offset(safe_offset).limit(safe_limit).all()
         users, sessions = self._preload_users_and_sessions(rows)
         responses = []
         for row in rows:
@@ -127,8 +189,12 @@ class ReportService:
             )
         return responses
 
-    def tool_audits(self) -> list[ToolAuditResponse]:
-        rows = self.db.query(ToolAuditRecord).order_by(ToolAuditRecord.created_at.desc()).limit(100).all()
+    def tool_audits(self, *, limit: int = 100, offset: int = 0, status: str | None = None) -> list[ToolAuditResponse]:
+        safe_limit, safe_offset = self._clamp_window(limit, offset)
+        query = self.db.query(ToolAuditRecord).order_by(ToolAuditRecord.created_at.desc(), ToolAuditRecord.id.desc())
+        if status:
+            query = query.filter(ToolAuditRecord.status == status.strip().upper())
+        rows = query.offset(safe_offset).limit(safe_limit).all()
         return [
             ToolAuditResponse(
                 id=row.id,

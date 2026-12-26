@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.core.enums import IntentType, RiskLevel
 from app.models.entities import PsychologicalReport, UserAccount
+
+
+_SKILL_CACHE_LOCK = threading.Lock()
+_SKILL_CACHE: dict[Path, tuple[tuple[tuple[str, int, int], ...], list["CareHarborSkill"], dict[str, "CareHarborSkill"]]] = {}
 
 
 class SkillLoadError(RuntimeError):
@@ -46,12 +51,27 @@ class CareHarborSkillRegistry:
     def __init__(self, root: Path | None = None):
         self.root = root or Path(__file__).resolve().parents[2] / "skills"
 
-    def list_skills(self) -> list[CareHarborSkill]:
+    def _load_cached(self) -> tuple[list[CareHarborSkill], dict[str, CareHarborSkill]]:
         if not self.root.exists():
-            return []
-        skills = []
-        for skill_file in sorted(self.root.glob("*/SKILL.md")):
-            skills.append(self._load_skill_file(skill_file))
+            return [], {}
+        root_key = self.root.resolve()
+        skill_files = sorted(self.root.glob("*/SKILL.md"))
+        signature = tuple(
+            (str(p), p.stat().st_mtime_ns, p.stat().st_size)
+            for p in skill_files
+        )
+        with _SKILL_CACHE_LOCK:
+            cached = _SKILL_CACHE.get(root_key)
+            if cached is not None and cached[0] == signature:
+                return list(cached[1]), dict(cached[2])
+        skills = [self._load_skill_file(skill_file) for skill_file in skill_files]
+        by_name = {skill.name: skill for skill in skills}
+        with _SKILL_CACHE_LOCK:
+            _SKILL_CACHE[root_key] = (signature, skills, by_name)
+        return list(skills), dict(by_name)
+
+    def list_skills(self) -> list[CareHarborSkill]:
+        skills, _ = self._load_cached()
         return skills
 
     def status_items(self) -> list[dict]:
@@ -87,9 +107,10 @@ class CareHarborSkillRegistry:
         return items
 
     def get_required(self, name: str) -> CareHarborSkill:
-        for skill in self.list_skills():
-            if skill.name == name:
-                return skill
+        _, by_name = self._load_cached()
+        skill = by_name.get(name)
+        if skill is not None:
+            return skill
         raise SkillLoadError(f"required standard skill not found: {name}")
 
     def template_for(self, name: str) -> str:
@@ -134,7 +155,7 @@ class CareHarborSkillLibrary:
 
     @staticmethod
     def response_skill_names(intent: IntentType, risk: RiskLevel, text: str) -> list[str]:
-        if intent == IntentType.CHAT:
+        if intent == IntentType.CHAT and risk == RiskLevel.LOW:
             return []
 
         if risk == RiskLevel.HIGH:
@@ -181,13 +202,14 @@ class CareHarborSkillLibrary:
 
 
 def _split_frontmatter(text: str, path: Path) -> tuple[dict[str, str], str]:
-    if not text.startswith("---\n"):
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    if not normalized.startswith("---\n"):
         raise SkillLoadError(f"{path} is missing YAML frontmatter")
-    end = text.find("\n---", 4)
+    end = normalized.find("\n---", 4)
     if end == -1:
         raise SkillLoadError(f"{path} has unterminated YAML frontmatter")
     metadata = {}
-    for line in text[4:end].splitlines():
+    for line in normalized[4:end].splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -195,7 +217,7 @@ def _split_frontmatter(text: str, path: Path) -> tuple[dict[str, str], str]:
             raise SkillLoadError(f"{path} has invalid frontmatter line: {line}")
         key, value = stripped.split(":", 1)
         metadata[key.strip()] = value.strip().strip("\"'")
-    return metadata, text[end + len("\n---") :].strip()
+    return metadata, normalized[end + len("\n---") :].strip()
 
 
 def _contains_any(text: str, terms: list[str]) -> bool:

@@ -9,6 +9,7 @@ from app.core.config import Settings
 from app.core.enums import IntentType, MessageRole, RiskLevel
 from app.models.entities import ChatMessage, ChatSession, UserAccount
 from app.schemas.dtos import AiMessage
+from app.services.agent_models import AgentModelRegistry
 from app.services.ai import AiClient, PromptTemplates, has_consult_signal, has_high_risk_signal
 from app.services.assessment import PsychologicalAssessmentService, PsychologyAssessment, adjudicate, unavailable
 from app.services.knowledge import KnowledgeService, SearchResult
@@ -19,7 +20,7 @@ from app.services.skills import CareHarborSkillLibrary
 GENERAL_TASK_WORDS = [
     "java", "python", "javascript", "代码", "编程", "程序", "算法", "数据库", "spring", "maven",
     "前端", "后端", "项目", "接口", "bug", "报错", "作业", "论文", "翻译", "总结", "解释",
-    "怎么写", "如何", "是什么", "为什么", "给我", "帮我", "推荐", "查询", "天气", "路线",
+    "怎么写", "推荐", "查询", "天气", "路线",
 ]
 
 
@@ -85,13 +86,14 @@ class AgentRunResult:
 class AgentRuntimeService:
     max_steps = 8
 
-    def __init__(self, db: Session, settings: Settings):
+    def __init__(self, db: Session, settings: Settings, memory: RedisShortTermMemoryStore | None = None):
         self.db = db
         self.settings = settings
-        self.ai = AiClient(settings)
+        self.model_registry = AgentModelRegistry(settings)
+        self.ai = self.model_registry.client_for("ResponseAgent")
         self.knowledge = None
-        self.memory = RedisShortTermMemoryStore(settings)
-        self.assessment = PsychologicalAssessmentService(self.ai)
+        self.memory = memory or RedisShortTermMemoryStore(settings)
+        self.assessment = PsychologicalAssessmentService(self.model_registry.client_for("RiskGuardianAgent"))
 
     def run(self, user: UserAccount, session: ChatSession, original_input: str, model_input: str) -> AgentRunResult:
         context = AgentContext(user=user, session=session, original_input=original_input, model_input=model_input)
@@ -244,7 +246,8 @@ class AgentRuntimeService:
         if not has_consult_signal(lowered) and any(word in lowered for word in GENERAL_TASK_WORDS):
             return IntentType.CHAT
         try:
-            label = self.ai.complete(PromptTemplates.intent_prompt(history, text)).upper()
+            client = self.model_registry.client_for("IntentAgent")
+            label = client.complete(PromptTemplates.intent_prompt(history, text)).upper()
             if label.strip() == "RISK":
                 return IntentType.RISK
             if label.strip() == "CONSULT":
@@ -257,7 +260,8 @@ class AgentRuntimeService:
 
     def _rewrite_query(self, context: AgentContext) -> str:
         try:
-            query = self.ai.complete([
+            client = self.model_registry.client_for("KnowledgeAgent")
+            query = client.complete([
                 AiMessage(role="system", content="你是 CareHarbor 的 KnowledgeAgent。把学生输入改写成适合检索校园心理知识库的中文查询词，只输出查询词。"),
                 AiMessage(role="user", content=f"记忆摘要：\n{context.memory_brief}\n\n当前输入：\n{context.model_input}"),
             ]).strip()

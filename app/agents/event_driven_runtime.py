@@ -41,14 +41,14 @@ class EventDrivenAgentRuntimeService(AgentRuntimeService):
     framework_name = "event_driven_multi_agent"
     max_steps = 8
 
-    def __init__(self, db: Session, settings: Settings):
+    def __init__(self, db: Session, settings: Settings, memory: RedisShortTermMemoryStore | None = None):
         self.db = db
         self.settings = settings
         self.ai = AiClient(settings)
         self.knowledge = None
-        self.memory = RedisShortTermMemoryStore(settings)
+        self.memory = memory or RedisShortTermMemoryStore(settings)
         self.model_registry = AgentModelRegistry(settings)
-        self.private_memory = AgentPrivateMemory(settings)
+        self.private_memory = AgentPrivateMemory(settings, store=self.memory)
 
     def run(self, user: UserAccount, session: ChatSession, original_input: str, model_input: str) -> AgentRunResult:
         services = AgentRuntimeServices(

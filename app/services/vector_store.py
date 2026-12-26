@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import math
 import shutil
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -13,11 +14,61 @@ import httpx
 
 from app.core.config import Settings
 from app.models.entities import KnowledgeChunk
+from app.services.ai import get_sync_http_client
 from app.services.privacy import PrivacySanitizer
 
 
 PRIMARY_RETRIEVAL_LABEL = "Chroma vector + BM25 dual recall + weighted RRF + local reranker"
 FALLBACK_RETRIEVAL_LABEL = "local BM25 + local reranker"
+_ORIGINAL_HTTPX_POST = httpx.post
+_VECTOR_STORE_CACHE_LOCK = threading.RLock()
+_VECTOR_STORE_CACHE: dict[tuple[Any, ...], "ChromaKnowledgeStore"] = {}
+
+
+def clear_vector_store_cache() -> None:
+    with _VECTOR_STORE_CACHE_LOCK:
+        _VECTOR_STORE_CACHE.clear()
+
+
+def get_cached_vector_store(settings: Settings) -> "ChromaKnowledgeStore":
+    persist_path = Path(settings.chroma_persist_dir)
+    if not persist_path.is_absolute():
+        persist_path = settings.project_root / persist_path
+    provider = settings.embedding_provider.strip().lower()
+    model = (
+        settings.ollama_embedding_model.strip()
+        if provider == "ollama"
+        else (settings.embedding_api_model or settings.openai_embedding_model).strip()
+    )
+    endpoint = (
+        settings.ollama_base_url.strip()
+        if provider == "ollama"
+        else (settings.embedding_api_base_url or settings.openai_base_url).strip()
+    )
+    key = (
+        bool(settings.knowledge_vector_enabled),
+        bool(settings.knowledge_vector_required),
+        provider,
+        model,
+        endpoint,
+        str(persist_path.resolve()),
+        settings.chroma_collection_name.strip(),
+        settings.chroma_search_ef,
+        settings.embedding_query_instruction.strip(),
+        bool(settings.embedding_external_redact_pii),
+    )
+    with _VECTOR_STORE_CACHE_LOCK:
+        cached = _VECTOR_STORE_CACHE.get(key)
+        if cached is not None:
+            # Verify cached PersistentClient has not been stopped externally (e.g. in tests).
+            client = getattr(cached, "client", None)
+            system = getattr(client, "_system", None)
+            if system is None or getattr(system, "_running", True):
+                return cached
+            _VECTOR_STORE_CACHE.pop(key, None)
+        store = ChromaKnowledgeStore(settings)
+        _VECTOR_STORE_CACHE[key] = store
+        return store
 
 
 class VectorStoreUnavailable(RuntimeError):
@@ -38,6 +89,7 @@ class ChromaKnowledgeStore:
 
     def __init__(self, settings: Settings):
         self.settings = settings
+        self._io_lock = threading.RLock()
         self.provider = settings.embedding_provider.strip().lower()
         self.model = self._model_for_provider()
         self.endpoint = self._base_url_for_provider()
@@ -106,27 +158,67 @@ class ChromaKnowledgeStore:
         )
         self.can_embed = settings.knowledge_vector_enabled
 
-    def upsert_chunks(self, chunks: list[KnowledgeChunk], embeddings: list[list[float]]) -> int:
-        rows = [chunk for chunk in chunks if chunk.id is not None and chunk.content.strip()]
-        if not rows:
+    def upsert_chunks(
+        self,
+        chunks: list[KnowledgeChunk],
+        embeddings: list[list[float]],
+        *,
+        take_snapshot: bool = False,
+    ) -> int:
+        if len(chunks) != len(embeddings):
+            raise ValueError("chunks and embeddings lengths must match")
+        pairs = [
+            (chunk, embedding)
+            for chunk, embedding in zip(chunks, embeddings)
+            if chunk.id is not None and chunk.content.strip()
+        ]
+        if not pairs:
             return 0
-        ids = [self._id(chunk.id) for chunk in rows]
-        documents = [chunk.content for chunk in rows]
+        ids = [self._id(chunk.id) for chunk, _ in pairs]
+        documents = [chunk.content for chunk, _ in pairs]
         metadatas = [
             {"db_id": int(chunk.id), "source": chunk.source, "source_index": int(chunk.source_index)}
-            for chunk in rows
+            for chunk, _ in pairs
         ]
-        self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas, embeddings=embeddings)
-        self.snapshot()
-        return len(rows)
+        filtered_embeddings = [embedding for _, embedding in pairs]
+        lock = getattr(self, "_io_lock", None)
+        if lock is not None:
+            with lock:
+                self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas, embeddings=filtered_embeddings)
+                if take_snapshot:
+                    self.snapshot()
+        else:
+            self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas, embeddings=filtered_embeddings)
+            if take_snapshot:
+                self.snapshot()
+        return len(pairs)
 
-    def sync_chunks(self, chunks: list[KnowledgeChunk], embeddings: list[list[float]]) -> int:
+    def sync_chunks(
+        self,
+        chunks: list[KnowledgeChunk],
+        embeddings: list[list[float]],
+        *,
+        take_snapshot: bool = False,
+    ) -> int:
+        lock = getattr(self, "_io_lock", None)
+        if lock is not None:
+            with lock:
+                return self._sync_chunks_unlocked(chunks, embeddings, take_snapshot=take_snapshot)
+        return self._sync_chunks_unlocked(chunks, embeddings, take_snapshot=take_snapshot)
+
+    def _sync_chunks_unlocked(
+        self,
+        chunks: list[KnowledgeChunk],
+        embeddings: list[list[float]],
+        *,
+        take_snapshot: bool,
+    ) -> int:
         valid_ids = {self._id(int(chunk.id)) for chunk in chunks if chunk.id is not None}
         current_ids = set(self.collection.get().get("ids", []))
         stale_ids = sorted(current_ids - valid_ids)
         if stale_ids:
             self.collection.delete(ids=stale_ids)
-        return self.upsert_chunks(chunks, embeddings)
+        return self.upsert_chunks(chunks, embeddings, take_snapshot=take_snapshot)
 
     def has_exact_chunk_ids(self, chunks: list[KnowledgeChunk]) -> bool:
         valid_ids = {self._id(int(chunk.id)) for chunk in chunks if chunk.id is not None}
@@ -138,7 +230,23 @@ class ChromaKnowledgeStore:
     def delete_source(self, source: str) -> None:
         if not self.can_embed:
             return
-        self.collection.delete(where={"source": source})
+        lock = getattr(self, "_io_lock", None)
+        if lock is not None:
+            with lock:
+                self.collection.delete(where={"source": source})
+        else:
+            self.collection.delete(where={"source": source})
+
+    def delete_ids(self, chunk_ids: list[int]) -> None:
+        if not self.can_embed or not chunk_ids:
+            return
+        ids = [self._id(int(cid)) for cid in chunk_ids]
+        lock = getattr(self, "_io_lock", None)
+        if lock is not None:
+            with lock:
+                self.collection.delete(ids=ids)
+        else:
+            self.collection.delete(ids=ids)
 
     def query(self, query_embedding: list[float], top_k: int) -> list[VectorSearchHit]:
         result = self.collection.query(
@@ -192,6 +300,15 @@ class ChromaKnowledgeStore:
     def snapshot(self) -> str | None:
         if not self.can_embed:
             return None
+        if not self.persist_dir.exists():
+            return None
+        lock = getattr(self, "_io_lock", None)
+        if lock is not None:
+            with lock:
+                return self._snapshot_unlocked()
+        return self._snapshot_unlocked()
+
+    def _snapshot_unlocked(self) -> str | None:
         if not self.persist_dir.exists():
             return None
         snapshot_root = self._resolve_path(self.settings.chroma_snapshot_dir)
@@ -283,17 +400,26 @@ class ChromaKnowledgeStore:
         retries = max(0, int(self.settings.embedding_max_retries))
         backoff = max(0.0, float(self.settings.embedding_retry_backoff_seconds))
         last_error: Exception | None = None
+        trust_env = self.provider != "ollama"
         for attempt in range(retries + 1):
             try:
-                response = httpx.post(
-                    url,
-                    headers=headers,
-                    json=payload,
-                    timeout=self.settings.embedding_timeout_seconds,
+                if httpx.post is not _ORIGINAL_HTTPX_POST:
+                    response = httpx.post(
+                        url,
+                        headers=headers,
+                        json=payload,
+                        timeout=self.settings.embedding_timeout_seconds,
+                        trust_env=trust_env,
+                    )
+                else:
                     # A host-level HTTP(S)/SOCKS proxy must never intercept the
                     # private Ollama endpoint or student knowledge content.
-                    trust_env=self.provider != "ollama",
-                )
+                    response = get_sync_http_client(trust_env=trust_env).post(
+                        url,
+                        headers=headers,
+                        json=payload,
+                        timeout=self.settings.embedding_timeout_seconds,
+                    )
                 retryable_status = response.status_code in {408, 409, 425, 429} or response.status_code >= 500
                 if retryable_status and attempt < retries:
                     self._retry_wait(backoff, attempt)

@@ -8,16 +8,16 @@ from app.agents.runtime import AgentRuntimeService
 from app.core.config import Settings
 
 
-def create_agent_runtime(db: Session, settings: Settings) -> AgentRuntimeService:
+def create_agent_runtime(db: Session, settings: Settings, memory=None) -> AgentRuntimeService:
     if wants_event_driven(settings):
         from app.agents.event_driven_runtime import EventDrivenAgentRuntimeService
 
-        return EventDrivenAgentRuntimeService(db, settings)
+        return EventDrivenAgentRuntimeService(db, settings, memory=memory)
     if wants_langgraph(settings) and langgraph_available():
         from app.agents.langgraph_runtime import LangGraphAgentRuntimeService
 
-        return LangGraphAgentRuntimeService(db, settings)
-    return AgentRuntimeService(db, settings)
+        return LangGraphAgentRuntimeService(db, settings, memory=memory)
+    return AgentRuntimeService(db, settings, memory=memory)
 
 
 def agent_framework_status(settings: Settings) -> dict:

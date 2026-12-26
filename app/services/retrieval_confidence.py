@@ -50,7 +50,12 @@ EXACT_DETAIL_CUES = (
 )
 
 FACT_EVIDENCE_PATTERNS = {
-    "phone": re.compile(r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)|(?<!\d)0\d{2,3}[- ]?\d{7,8}(?!\d)"),
+    "phone": re.compile(
+        r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)"
+        r"|(?<!\d)0\d{2,3}[- ]?\d{7,8}(?!\d)"
+        r"|(?<!\d)[48]00[- ]?\d{3}[- ]?\d{4}(?!\d)"
+        r"|(?<!\d)123\d{2}(?!\d)"
+    ),
     "url": re.compile(r"https?://|www\."),
     "time": re.compile(r"(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)"),
 }
@@ -182,12 +187,15 @@ def has_exact_fact_evidence(query: str, content: str) -> bool:
         return False
     if not any(cue in lower_query for cue in EXACT_LOCAL_FACT_CUES + EXACT_DETAIL_CUES):
         return False
+    required_checks: list[bool] = []
     if any(cue in lower_query for cue in ("电话", "号码", "热线", "手机号")):
-        return bool(FACT_EVIDENCE_PATTERNS["phone"].search(content))
+        required_checks.append(bool(FACT_EVIDENCE_PATTERNS["phone"].search(content)))
     if any(cue in lower_query for cue in ("入口", "链接", "网址", "认证地址")):
-        return bool(FACT_EVIDENCE_PATTERNS["url"].search(content))
+        required_checks.append(bool(FACT_EVIDENCE_PATTERNS["url"].search(content)))
     if any(cue in lower_query for cue in ("几点", "营业", "值班")):
-        return bool(FACT_EVIDENCE_PATTERNS["time"].search(content))
+        required_checks.append(bool(FACT_EVIDENCE_PATTERNS["time"].search(content)))
+    if required_checks:
+        return all(required_checks)
     fact_terms = [cue for cue in EXACT_LOCAL_FACT_CUES if cue in lower_query]
     return bool(fact_terms) and all(term in lower_content for term in fact_terms[:2])
 

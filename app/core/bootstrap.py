@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -24,6 +25,8 @@ def seed_data(db: Session) -> None:
                 or not settings.smtp_host.strip() or not settings.alert_email_to.strip()
                 or not (settings.alert_email_from.strip() or settings.smtp_username.strip())):
             raise RuntimeError("Production requires a configured SMTP alert channel")
+        if not (settings.smtp_use_tls or settings.smtp_use_ssl):
+            raise RuntimeError("Production SMTP requires TLS or SSL encryption")
         _validate_production_accounts(users, settings)
     if not users and settings.bootstrap_users_enabled:
         _validate_bootstrap_credentials(settings)
@@ -40,7 +43,11 @@ def seed_data(db: Session) -> None:
         )
         student.roles = {"ROLE_USER"}
         db.add_all([admin, student])
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            # Another worker initialized the seed accounts concurrently.
+            db.rollback()
     elif not users and settings.is_production:
         raise RuntimeError("Production database has no users and BOOTSTRAP_USERS_ENABLED=false")
 
@@ -59,15 +66,17 @@ def _validate_bootstrap_credentials(settings) -> None:
     if not settings.is_production:
         return
     passwords = [settings.bootstrap_admin_password, settings.bootstrap_student_password]
+    if passwords[0] == passwords[1]:
+        raise RuntimeError("Production bootstrap admin and student passwords must be different")
     if any(value in {"admin123", "student123"} or len(value) < 12 for value in passwords):
         raise RuntimeError("Production bootstrap passwords must be unique secrets with at least 12 characters")
 
 
 def _validate_production_accounts(users: list[UserAccount], settings) -> None:
     for user in users:
-        if user.username == settings.bootstrap_admin_username and verify_password("admin123", user.password_hash):
+        if verify_password("admin123", user.password_hash):
             raise RuntimeError("Refusing production startup with the default admin password")
-        if user.username == settings.bootstrap_student_username and verify_password("student123", user.password_hash):
+        if verify_password("student123", user.password_hash):
             raise RuntimeError("Refusing production startup with the default student password")
 
 

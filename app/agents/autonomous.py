@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 GENERAL_TASK_WORDS = [
     "java", "python", "javascript", "代码", "编程", "程序", "算法", "数据库", "spring", "maven",
     "前端", "后端", "项目", "接口", "bug", "报错", "作业", "论文", "翻译", "总结", "解释",
-    "怎么写", "如何", "是什么", "为什么", "给我", "帮我", "推荐", "查询", "天气", "路线",
+    "怎么写", "推荐", "查询", "天气", "路线",
 ]
 
 
@@ -54,7 +54,10 @@ class AgentRuntimeServices:
 class AgentPrivateMemory:
     """Per-agent memory facade backed by isolated Redis keys."""
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, store: RedisShortTermMemoryStore | None = None):
+        if store is not None:
+            self.store = store
+            return
         from app.services.memory import RedisShortTermMemoryStore
 
         self.store = RedisShortTermMemoryStore(settings)
@@ -216,6 +219,17 @@ class SafetyAgent(BaseAutonomousAgent):
         return AgentDecision(False, reason="no safety work needed")
 
     def act(self, task: AgentTask, board: CollaborationBlackboard) -> AgentTurnResult:
+        task_kind = str(task.metadata.get("kind", "")).lower()
+        if task_kind == "risk":
+            return self._assess_risk(task, board)
+        if task_kind == "safety_review":
+            target_id = task.metadata.get("responseArtifactId")
+            response = next(
+                (art for art in reversed(board.artifacts_by_kind("response_proposal")) if not target_id or art.id == target_id),
+                board.latest_artifact("response_proposal"),
+            )
+            if response is not None:
+                return self._review_response(task, board, response)
         response = board.latest_artifact("response_proposal")
         review = board.latest_artifact("safety_review")
         if response and (review is None or review.metadata.get("responseArtifactId") != response.id):
@@ -364,7 +378,8 @@ class ContextAgent(BaseAutonomousAgent):
             knowledge_refused = not decision.accepted
             knowledge_confidence = decision.confidence
             knowledge_refusal_reason = decision.reason
-            skill_context = CareHarborSkillLibrary.response_skill_context(intent, risk, board.user_input)
+            effective_intent = intent if intent != IntentType.CHAT else IntentType.CONSULT
+            skill_context = CareHarborSkillLibrary.response_skill_context(effective_intent, risk, board.user_input)
         payload = {
             "memoryBrief": memory_brief,
             "modelHistory": model_history,
@@ -458,18 +473,52 @@ class ResponseAgent(BaseAutonomousAgent):
             return AgentDecision(True, 0.65, "explicit response task")
         return AgentDecision(False, reason="waiting for context")
 
+    def _bounded_model_history(self, history: list[AiMessage]) -> list[AiMessage]:
+        limit = max(2, self.services.settings.chat_history_limit * 2)
+        if len(history) <= limit:
+            return history
+        if history[0].role == "system":
+            return [history[0], *history[-(limit - 1):]]
+        return history[-limit:]
+
     def act(self, task: AgentTask, board: CollaborationBlackboard) -> AgentTurnResult:
+        from app.services.memory import compact_history_for_prompt
+
         intent = _intent(board)
         risk = _risk_level(board)
         context = board.latest_artifact("context")
         context_payload = context.payload if context else {}
-        model_history = context_payload.get("modelHistory") or [*self.services.history[-10:], AiMessage(role="user", content=board.model_input)]
-        memory_brief = context_payload.get("memoryBrief") or "无相关历史记忆。"
+        if context_payload.get("modelHistory"):
+            model_history = context_payload["modelHistory"]
+            memory_brief = context_payload.get("memoryBrief") or "无相关历史记忆。"
+        else:
+            compacted_history, deterministic_brief = compact_history_for_prompt(
+                self.services.history, self.services.settings, board.model_input
+            )
+            model_history = self._bounded_model_history(
+                [*compacted_history, AiMessage(role="user", content=board.model_input)]
+            )
+            memory_brief = deterministic_brief
         knowledge = context_payload.get("retrievedKnowledge") or []
         knowledge_refused = bool(context_payload.get("knowledgeRefused"))
         skill_context = context_payload.get("skillContext") or ""
         knowledge_context = "\n\n".join(f"- [{item.source}] {item.content}" for item in knowledge)
-        if intent == IntentType.CHAT and risk == RiskLevel.LOW:
+
+        revision_of = str(task.metadata.get("revisionOf") or "")
+        critique = board.latest_artifact("critique")
+        critique_reason = ""
+        if revision_of or (critique and critique.payload.get("approved") is False):
+            critique_reason = str(
+                (critique.payload.get("reason") if critique else "")
+                or task.description
+                or "安全审查要求补充安全指引并确保末尾为用户消息。"
+            )
+        force_support = bool(critique_reason) and (
+            risk == RiskLevel.HIGH or "safety" in critique_reason.lower() or "安全" in critique_reason
+        )
+        effective_risk = RiskLevel.HIGH if (risk == RiskLevel.HIGH or "high-risk" in critique_reason.lower()) else risk
+
+        if intent == IntentType.CHAT and effective_risk == RiskLevel.LOW and not force_support:
             messages = [
                 PromptTemplates.answer_system_prompt(IntentType.CHAT, RiskLevel.LOW, "", self.services.user.display_name),
                 AiMessage(
@@ -478,16 +527,23 @@ class ResponseAgent(BaseAutonomousAgent):
                         f"{self.profile.system_prompt}\n"
                         f"当前由 ResponseAgent 以 normal_chat mode 提出回复方案。\n"
                         f"记忆摘要：\n{memory_brief}"
+                        + (f"\n安全修订要求：{critique_reason}" if critique_reason else "")
                     ),
                 ),
                 *model_history,
             ]
             mode = "normal_chat"
         else:
+            revision_clause = ""
+            if critique_reason:
+                revision_clause = (
+                    f"\n安全修订要求（针对 {revision_of or '上一方案'}）：{critique_reason}\n"
+                    "高风险处理规则：优先确认当前安全，鼓励立即联系可信任的人与当地紧急服务。"
+                )
             messages = [
                 PromptTemplates.answer_system_prompt(
                     intent if intent != IntentType.CHAT else IntentType.CONSULT,
-                    risk,
+                    effective_risk,
                     knowledge_context,
                     self.services.user.display_name,
                     skill_context,
@@ -502,20 +558,24 @@ class ResponseAgent(BaseAutonomousAgent):
                             f"\n检索置信度不足，必须明确回复：{self.services.settings.knowledge_confidence_refusal_message}"
                             if knowledge_refused else ""
                         )
+                        + revision_clause
                     ),
                 ),
                 *model_history,
             ]
             mode = "support"
+        if not messages or messages[-1].role != "user":
+            messages.append(AiMessage(role="user", content=board.model_input or board.user_input))
         payload = {
             "messages": messages,
             "mode": mode,
             "intent": intent.value,
-            "risk": risk.value,
+            "risk": effective_risk.value,
             "responseAgent": self.name,
+            "revisionOf": revision_of or None,
             "privateMemoryKey": self.services.private_memory._key(self.name, self.services.session.public_id),
         }
-        self.remember(f"response mode={mode}; intent={intent.value}; risk={risk.value}")
+        self.remember(f"response mode={mode}; intent={intent.value}; risk={effective_risk.value}")
         return AgentTurnResult(
             artifacts=(self._artifact("response_proposal", payload, task, 0.86),),
             messages=(

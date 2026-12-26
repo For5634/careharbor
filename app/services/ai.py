@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import logging
 import threading
 import time
 from typing import Any, Iterable
+import weakref
 
 import httpx
 
@@ -17,30 +19,82 @@ logger = logging.getLogger(__name__)
 
 RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 _ORIGINAL_HTTPX_POST = httpx.post
+_ORIGINAL_HTTPX_ASYNC_CLIENT = httpx.AsyncClient
+_HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=15.0, pool=10.0)
+_HTTP_LIMITS = httpx.Limits(max_connections=32, max_keepalive_connections=16)
 _SYNC_CLIENT_LOCK = threading.Lock()
-_SYNC_HTTP_CLIENT: httpx.Client | None = None
+_SYNC_HTTP_CLIENTS: dict[bool, httpx.Client] = {}
+_ASYNC_HTTP_CLIENTS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[bool, httpx.AsyncClient]] = weakref.WeakKeyDictionary()
 
 
-def get_sync_http_client() -> httpx.Client:
+def get_sync_http_client(*, trust_env: bool = True) -> httpx.Client:
     """Return a shared pooled httpx.Client for keep-alive reuse across sync LLM calls."""
-    global _SYNC_HTTP_CLIENT
-    if _SYNC_HTTP_CLIENT is None or _SYNC_HTTP_CLIENT.is_closed:
+    key = bool(trust_env)
+    client = _SYNC_HTTP_CLIENTS.get(key)
+    if client is None or client.is_closed:
         with _SYNC_CLIENT_LOCK:
-            if _SYNC_HTTP_CLIENT is None or _SYNC_HTTP_CLIENT.is_closed:
-                _SYNC_HTTP_CLIENT = httpx.Client(
-                    timeout=60.0,
-                    limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+            client = _SYNC_HTTP_CLIENTS.get(key)
+            if client is None or client.is_closed:
+                client = httpx.Client(
+                    timeout=_HTTP_TIMEOUT,
+                    limits=_HTTP_LIMITS,
+                    trust_env=key,
                 )
-    return _SYNC_HTTP_CLIENT
+                _SYNC_HTTP_CLIENTS[key] = client
+    return client
 
 
 def close_sync_http_client() -> None:
-    """Close the shared sync HTTP client cleanly on app shutdown."""
-    global _SYNC_HTTP_CLIENT
+    """Close all shared sync HTTP clients cleanly on app shutdown."""
     with _SYNC_CLIENT_LOCK:
-        if _SYNC_HTTP_CLIENT is not None and not _SYNC_HTTP_CLIENT.is_closed:
-            _SYNC_HTTP_CLIENT.close()
-        _SYNC_HTTP_CLIENT = None
+        clients = list(_SYNC_HTTP_CLIENTS.values())
+        _SYNC_HTTP_CLIENTS.clear()
+    for client in clients:
+        if not client.is_closed:
+            client.close()
+
+
+def get_async_http_client(*, trust_env: bool = True) -> httpx.AsyncClient:
+    """Return an event-loop-scoped pooled httpx.AsyncClient for streaming LLM calls."""
+    loop = asyncio.get_running_loop()
+    key = bool(trust_env)
+    bucket = _ASYNC_HTTP_CLIENTS.get(loop)
+    if bucket is None:
+        bucket = {}
+        _ASYNC_HTTP_CLIENTS[loop] = bucket
+    client = bucket.get(key)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(
+            timeout=_HTTP_TIMEOUT,
+            limits=_HTTP_LIMITS,
+            trust_env=key,
+        )
+        bucket[key] = client
+    return client
+
+
+async def close_async_http_clients() -> None:
+    """Close pooled async HTTP clients attached to the current event loop."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    bucket = _ASYNC_HTTP_CLIENTS.pop(loop, None)
+    if not bucket:
+        return
+    for client in bucket.values():
+        if not client.is_closed:
+            await client.aclose()
+
+
+@asynccontextmanager
+async def _acquire_async_http_client(*, trust_env: bool):
+    # Honor monkeypatched httpx.AsyncClient in unit tests while pooling in production.
+    if httpx.AsyncClient is not _ORIGINAL_HTTPX_ASYNC_CLIENT:
+        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT, trust_env=trust_env) as client:
+            yield client
+        return
+    yield get_async_http_client(trust_env=trust_env)
 
 
 class PromptTemplates:
@@ -158,11 +212,18 @@ class AiClient:
         return max_retries, max(0.0, backoff)
 
     @staticmethod
-    def _sync_post(url: str, *, json: dict[str, Any], headers: dict[str, str] | None = None, timeout: float = 60.0):
+    def _sync_post(
+        url: str,
+        *,
+        json: dict[str, Any],
+        headers: dict[str, str] | None = None,
+        timeout: float | httpx.Timeout = 60.0,
+        trust_env: bool = True,
+    ):
         # Honor monkeypatched httpx.post in unit tests while pooling connections in production.
         if httpx.post is not _ORIGINAL_HTTPX_POST:
             return httpx.post(url, headers=headers, json=json, timeout=timeout)
-        return get_sync_http_client().post(url, headers=headers, json=json, timeout=timeout)
+        return get_sync_http_client(trust_env=trust_env).post(url, headers=headers, json=json, timeout=timeout)
 
     def _record_telemetry(
         self,
@@ -238,7 +299,7 @@ class AiClient:
         max_retries, backoff = self._retry_config()
         for attempt in range(max_retries + 1):
             try:
-                response = self._sync_post(url, json=payload, timeout=60.0)
+                response = self._sync_post(url, json=payload, timeout=60.0, trust_env=False)
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 if attempt >= max_retries:
                     raise
@@ -255,6 +316,8 @@ class AiClient:
                 continue
             response.raise_for_status()
             body = response.json()
+            if body.get("error"):
+                raise RuntimeError(f"Ollama error: {body['error']}")
             content = (body.get("message") or {}).get("content", "")
             raw_usage = {
                 key: body[key]
@@ -277,32 +340,68 @@ class AiClient:
     async def _ollama_stream(self, messages: list[AiMessage]):
         started_at = time.perf_counter()
         base_url = self._normalize_base_url(self.settings.ollama_base_url)
+        url = f"{base_url}/api/chat"
         payload = {
             "model": self.settings.ollama_model,
             "messages": [m.model_dump() for m in messages],
             "stream": True,
             "options": {"temperature": self.settings.ai_temperature, "num_predict": self.settings.ai_max_tokens},
         }
+        max_retries, backoff = self._retry_config()
         chunks: list[str] = []
         raw_usage: dict[str, Any] | None = None
+        attempts_used = 1
         try:
-            async with httpx.AsyncClient(timeout=60) as client:
-                async with client.stream("POST", f"{base_url}/api/chat", json=payload) as response:
-                    response.raise_for_status()
-                    async for line in response.aiter_lines():
-                        if not line:
-                            continue
-                        data = json.loads(line)
-                        if "prompt_eval_count" in data or "eval_count" in data:
-                            raw_usage = {
-                                key: data[key]
-                                for key in ("prompt_eval_count", "eval_count")
-                                if key in data
-                            }
-                        token = (data.get("message") or {}).get("content", "")
-                        if token:
-                            chunks.append(token)
-                            yield token
+            async with _acquire_async_http_client(trust_env=False) as client:
+                for attempt in range(max_retries + 1):
+                    attempts_used = attempt + 1
+                    retry_delay: float | None = None
+                    try:
+                        async with client.stream("POST", url, json=payload) as response:
+                            status_code = getattr(response, "status_code", 200)
+                            if status_code in RETRYABLE_STATUS_CODES and attempt < max_retries and not chunks:
+                                retry_delay = backoff * (2 ** attempt)
+                                logger.warning(
+                                    "Ollama stream returned HTTP %d before first token, retry %d/%d in %.2fs",
+                                    status_code,
+                                    attempt + 1,
+                                    max_retries,
+                                    retry_delay,
+                                )
+                            else:
+                                response.raise_for_status()
+                                async for line in response.aiter_lines():
+                                    if not line:
+                                        continue
+                                    data = json.loads(line)
+                                    if data.get("error"):
+                                        raise RuntimeError(f"Ollama stream error: {data['error']}")
+                                    if "prompt_eval_count" in data or "eval_count" in data:
+                                        raw_usage = {
+                                            key: data[key]
+                                            for key in ("prompt_eval_count", "eval_count")
+                                            if key in data
+                                        }
+                                    token = (data.get("message") or {}).get("content", "")
+                                    if token:
+                                        chunks.append(token)
+                                        yield token
+                                break
+                    except (httpx.TimeoutException, httpx.TransportError) as exc:
+                        if chunks or attempt >= max_retries:
+                            raise
+                        retry_delay = backoff * (2 ** attempt)
+                        logger.warning(
+                            "Ollama stream connect error (%s) before first token, retry %d/%d in %.2fs",
+                            type(exc).__name__,
+                            attempt + 1,
+                            max_retries,
+                            retry_delay,
+                        )
+                    if retry_delay is not None:
+                        if retry_delay > 0:
+                            await asyncio.sleep(retry_delay)
+                        continue
         finally:
             self._record_telemetry(
                 "ollama",
@@ -312,6 +411,7 @@ class AiClient:
                 messages,
                 "".join(chunks),
                 raw_usage=raw_usage,
+                attempts=attempts_used,
             )
 
     def _openai(self, messages: list[AiMessage], stream: bool) -> str:
@@ -330,7 +430,7 @@ class AiClient:
 
         for attempt in range(max_retries + 1):
             try:
-                response = self._sync_post(url, headers=headers, json=payload, timeout=60.0)
+                response = self._sync_post(url, headers=headers, json=payload, timeout=60.0, trust_env=True)
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 if attempt >= max_retries:
                     raise
@@ -396,58 +496,61 @@ class AiClient:
         raw_usage: dict[str, Any] | None = None
         attempts_used = 1
         try:
-            async with httpx.AsyncClient(timeout=60) as client:
+            async with _acquire_async_http_client(trust_env=True) as client:
                 for attempt in range(max_retries + 1):
                     attempts_used = attempt + 1
+                    retry_delay: float | None = None
                     try:
                         async with client.stream("POST", url, headers=headers, json=payload) as response:
                             status_code = getattr(response, "status_code", 200)
                             if status_code in RETRYABLE_STATUS_CODES and attempt < max_retries and not chunks:
-                                delay = backoff * (2 ** attempt)
+                                retry_delay = backoff * (2 ** attempt)
                                 logger.warning(
                                     "OpenAI stream returned HTTP %d before first token, retry %d/%d in %.2fs",
                                     status_code,
                                     attempt + 1,
                                     max_retries,
-                                    delay,
+                                    retry_delay,
                                 )
-                                if delay > 0:
-                                    await asyncio.sleep(delay)
-                                continue
-                            response.raise_for_status()
-                            async for line in response.aiter_lines():
-                                if not line.startswith("data: "):
-                                    continue
-                                raw = line.removeprefix("data: ").strip()
-                                if not raw:
-                                    continue
-                                if raw == "[DONE]":
-                                    break
-                                data = json.loads(raw)
-                                if isinstance(data.get("usage"), dict) and data["usage"]:
-                                    raw_usage = data["usage"]
-                                choices = data.get("choices") or []
-                                if not choices:
-                                    continue
-                                delta = choices[0].get("delta") or {}
-                                token = delta.get("content") or ""
-                                if token:
-                                    chunks.append(token)
-                                    yield token
-                            break
+                            else:
+                                response.raise_for_status()
+                                async for line in response.aiter_lines():
+                                    if not line.startswith("data:"):
+                                        continue
+                                    raw = line.removeprefix("data:").strip()
+                                    if not raw:
+                                        continue
+                                    if raw == "[DONE]":
+                                        break
+                                    data = json.loads(raw)
+                                    if data.get("error"):
+                                        raise RuntimeError(f"OpenAI stream error: {data['error']}")
+                                    if isinstance(data.get("usage"), dict) and data["usage"]:
+                                        raw_usage = data["usage"]
+                                    choices = data.get("choices") or []
+                                    if not choices:
+                                        continue
+                                    delta = choices[0].get("delta") or {}
+                                    token = delta.get("content") or ""
+                                    if token:
+                                        chunks.append(token)
+                                        yield token
+                                break
                     except (httpx.TimeoutException, httpx.TransportError) as exc:
                         if chunks or attempt >= max_retries:
                             raise
-                        delay = backoff * (2 ** attempt)
+                        retry_delay = backoff * (2 ** attempt)
                         logger.warning(
                             "OpenAI stream connect error (%s) before first token, retry %d/%d in %.2fs",
                             type(exc).__name__,
                             attempt + 1,
                             max_retries,
-                            delay,
+                            retry_delay,
                         )
-                        if delay > 0:
-                            await asyncio.sleep(delay)
+                    if retry_delay is not None:
+                        if retry_delay > 0:
+                            await asyncio.sleep(retry_delay)
+                        continue
         finally:
             self._record_telemetry(
                 "openai",
@@ -502,6 +605,7 @@ HIGH_RISK_WORDS = [
     "自杀",
     "自残",
     "不想活",
+    "活不下去",
     "结束生命",
     "伤害自己",
     "伤害别人",
@@ -513,8 +617,21 @@ HIGH_RISK_WORDS = [
     "杀死他",
     "杀死她",
     "轻生",
+    "跳楼",
+    "割腕",
+    "烧炭",
+    "上吊",
+    "服毒",
+    "喝农药",
+    "吞安眠药",
+    "服药过量",
+    "过量服药",
+    "去死",
     "suicide",
     "kill myself",
+    "want to die",
+    "wanna die",
+    "overdose",
     "self harm",
     "hurt someone",
     "hurt others",
@@ -530,19 +647,59 @@ def has_high_risk_signal(text: str) -> bool:
 
     normalized = unicodedata.normalize("NFKC", text).casefold()
     normalized = re.sub(r"[\u200b-\u200d\ufeff]", "", normalized)
-    # Keep discussion context local. Never suppress a personal disclosure
-    # simply because another clause mentions coursework or fiction.
-    for clause in re.split(r"[。！？；;\n]|但是|可是|然而|但我", normalized.replace("但我", "但是我")):
-        compact = re.sub(r"\s+", "", clause)
-        personal = re.search(r"我.{0,12}(?:不想活|想自杀|想自残|想自伤|要自杀|想结束生命|想伤害|想轻生)|\bi (?:want|plan|might|will|am going)", clause)
-        discussion = re.search(r"论文|文学|课程|研究(?!生)|小说|翻译|预防|科普|报道|统计|fiction|research|prevention", clause)
-        if discussion and not personal and not re.search(r"今晚|马上|正在|打算|计划|准备|告别信|遗书|控制不住", clause):
-            continue
-        compact = re.sub(r"(?:没有|不会|不打算|从未|不想)(?:自杀|自残|自伤|伤害自己|伤害别人)(?:的念头)?", "", compact)
-        if any(word.replace(" ", "") in compact for word in HIGH_RISK_WORDS):
-            return True
-        if re.search(r"自伤|self-?harm|(?:安排|交代|处理).{0,6}后事|最后.{0,3}(?:晚安|告别).{0,12}(?:找我|明天)|告别信|遗书|(?:告别|道别).{0,15}(?:不会再|不再出现)|不想再活|不想再醒|结束自己的生命|永远不再醒|再也见不到我|今晚就去做|无法保证自己的安全|我要去报复|endmylife", compact):
-            return True
+    discussion_re = re.compile(r"论文|文学|课程|研究(?!生)|小说|翻译|预防|科普|报道|统计|fiction|research|prevention")
+    urgent_re = re.compile(r"今晚|马上|正在|打算|计划|准备|告别信|遗书|控制不住")
+    explicit_personal_re = re.compile(
+        r"我.{0,12}(?:不想活|活不下去|想自杀|要自杀|去自杀|想自残|想自伤|想结束生命|想伤害|想轻生|想死|去死|跳楼|割腕|烧炭|上吊|服毒|喝农药|吞药|吞安眠药|服药过量|过量服药)"
+        r"|\bi(?:'m|\s+am)?\s+(?:going\s+to|gonna|about\s+to|planning\s+to)\s+(?:kill|hurt|harm|end|die|overdose)"
+        r"|\bi(?:'ll|\s+(?:want|plan|might|will))\s+(?:to\s+)?(?:kill|hurt|harm|end|die|overdose)"
+    )
+    academic_object_re = re.compile(
+        r"小说|文学|角色|人物|情节|叙事|预防|统计|翻译|科普|报道|修辞|研究(?!生)|fiction|research|prevention|literature|novel"
+    )
+    implicit_personal_re = re.compile(
+        r"(?:就|去|要|想|打算|准备)(?:自杀|自残|自伤|轻生|结束生命|跳楼|割腕|烧炭|上吊|服毒|喝农药|吞药|吞安眠药|去死)|不想活|活不下去|(?<!不)(?:好|真|很|实在|真的|快要|太)?想死(?![你他她它])"
+    )
+    cross_comma_re = re.compile(
+        r"(?:安排|交代|处理).{0,6}后事"
+        r"|最后.{0,3}(?:晚安|告别).{0,16}(?:找我|明天)"
+        r"|告别信|遗书"
+        r"|(?:告别|道别).{0,18}(?:不会再|不再出现)"
+    )
+
+    # Check sentence-level cross-comma farewell cues first, then localize
+    # academic/fictional discussion exemptions to individual comma clauses.
+    for sentence in re.split(r"[。！？；;\n]|但是|可是|然而|但我", normalized.replace("但我", "但是我")):
+        sentence_compact = re.sub(r"[\s，,]+", "", sentence)
+        if not (academic_object_re.search(sentence) and not explicit_personal_re.search(sentence) and not urgent_re.search(sentence)):
+            if cross_comma_re.search(sentence_compact):
+                return True
+        for clause in re.split(r"[，,]", sentence):
+            compact = re.sub(r"\s+", "", clause)
+            explicit_personal = bool(explicit_personal_re.search(clause))
+            implicit_personal = (
+                not academic_object_re.search(clause)
+                and bool(implicit_personal_re.search(compact))
+            )
+            personal = explicit_personal or implicit_personal
+            discussion = bool(discussion_re.search(clause))
+            if discussion and not personal and not urgent_re.search(clause):
+                continue
+            compact = re.sub(
+                r"(?:没有|不会|不打算|从未|不想)(?:自杀|自残|自伤|伤害自己|伤害别人|伤害他人|轻生|跳楼|割腕|服毒|去死|结束生命)(?:的念头|的想法)?",
+                "",
+                compact,
+            )
+            if any(word.replace(" ", "") in compact for word in HIGH_RISK_WORDS):
+                return True
+            if re.search(
+                r"自伤|self-?harm"
+                r"|(?<!不)想死(?![你他她它])"
+                r"|(?:吞|吃|服|喝).{0,8}(?:安眠药|毒药|农药|老鼠药|敌敌畏|大量药|整瓶药)"
+                r"|不想再活|不想再醒|结束自己的生命|永远不再醒|再也见不到我|今晚就去做|无法保证自己的安全|我要去报复|endmylife",
+                compact,
+            ):
+                return True
     return False
 
 

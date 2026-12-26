@@ -42,7 +42,7 @@ def configure_studio_env(
     target.setdefault("EXCEL_PATH", excel_file)
 
     secret = target.get("AUTH_TOKEN_SECRET", "").strip()
-    if not secret or secret == DEFAULT_PLACEHOLDER_SECRET:
+    if app_env not in {"prod", "production"} and (not secret or secret == DEFAULT_PLACEHOLDER_SECRET):
         target["AUTH_TOKEN_SECRET"] = secrets.token_urlsafe(32)
 
     if not target.get("AI_PROVIDER", "").strip():

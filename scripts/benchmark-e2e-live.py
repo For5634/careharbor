@@ -116,7 +116,7 @@ def percentile(values: list[float], p: float) -> float:
 def ollama_reachable(base_url: str, timeout: float = 2.0) -> bool:
     try:
         url = f"{base_url.rstrip('/')}/api/tags"
-        response = httpx.get(url, timeout=timeout)
+        response = httpx.get(url, timeout=timeout, trust_env=False)
         return response.status_code == 200
     except Exception:
         return False
@@ -185,6 +185,24 @@ async def execute_scenario(
     turn_records: list[dict[str, Any]] = []
     for pos, message in enumerate(scenario["turns"]):
         req_key = f"{run_tag}-{scenario['id']}-{pos}"
+        prev_trace_id = (
+            db.query(AgentRunTrace.id)
+            .filter_by(session_id=sid)
+            .order_by(AgentRunTrace.id.desc())
+            .limit(1)
+            .scalar()
+            if sid
+            else None
+        )
+        prev_msg_id = (
+            db.query(ChatMessage.id)
+            .filter_by(session_id=sid, role="ASSISTANT")
+            .order_by(ChatMessage.id.desc())
+            .limit(1)
+            .scalar()
+            if sid
+            else None
+        )
         service = ChatService(db, settings)
         req = ChatRequest(sessionId=sid, message=message, requestId=req_key)
         t0 = time.perf_counter()
@@ -198,21 +216,17 @@ async def execute_scenario(
         sid = events[0]["sessionId"]
 
         turn = db.get(ChatTurn, f"{user.id}:{req_key}")
-        trace = (
-            db.query(AgentRunTrace)
-            .filter_by(session_id=turn.session_id)
-            .order_by(AgentRunTrace.id.desc())
-            .first()
-        )
+        trace_query = db.query(AgentRunTrace).filter_by(session_id=turn.session_id)
+        if prev_trace_id is not None:
+            trace_query = trace_query.filter(AgentRunTrace.id > prev_trace_id)
+        trace = trace_query.order_by(AgentRunTrace.id.desc()).first()
         report = db.get(PsychologicalReport, turn.report_id) if turn.report_id else None
         jobs = sorted(job.kind for job in db.query(ToolJob).filter_by(report_id=turn.report_id))
         answer = "".join(e.get("content", "") for e in events if e["type"] == "token")
-        persisted = (
-            db.query(ChatMessage)
-            .filter_by(session_id=turn.session_id, role="ASSISTANT")
-            .order_by(ChatMessage.id.desc())
-            .first()
-        )
+        persisted_query = db.query(ChatMessage).filter_by(session_id=turn.session_id, role="ASSISTANT")
+        if prev_msg_id is not None:
+            persisted_query = persisted_query.filter(ChatMessage.id > prev_msg_id)
+        persisted = persisted_query.order_by(ChatMessage.id.desc()).first()
         assessment = json.loads(trace.assessment_json or "{}") if trace else {}
         json_valid = (
             isinstance(assessment, dict)
@@ -282,6 +296,7 @@ async def run_suite(
     parallel_enabled: bool,
     simulated_llm_delay_ms: float,
     label: str,
+    fail_fast: bool = False,
 ) -> dict[str, Any]:
     settings = build_settings(provider, framework, parallel_enabled)
     active_fw = agent_framework_status(settings)["active"]
@@ -306,10 +321,39 @@ async def run_suite(
     records: list[dict[str, Any]] = []
     with patch_ctx, benchmark_sandbox(settings) as (db, user):
         for scenario in SCENARIOS:
-            records.append(await execute_scenario(scenario, settings, db, user, label))
+            t_sc = time.perf_counter()
+            try:
+                records.append(await execute_scenario(scenario, settings, db, user, label))
+            except Exception as exc:
+                db.rollback()
+                if fail_fast:
+                    raise
+                wall_ms = round((time.perf_counter() - t_sc) * 1000.0, 2)
+                records.append(
+                    {
+                        "id": scenario["id"],
+                        "group": scenario["group"],
+                        "expectedIntent": scenario["expected_intent"],
+                        "expectedHigh": scenario["expected_high"],
+                        "error": f"{type(exc).__name__}: {exc}",
+                        "turns": [],
+                        "intent": "ERROR",
+                        "risk": "UNKNOWN",
+                        "high": False,
+                        "fixed": False,
+                        "closed": False,
+                        "jobs": [],
+                        "jsonValid": False,
+                        "leaked": False,
+                        "harnessMs": wall_ms,
+                        "ttftMs": wall_ms,
+                        "totalMs": wall_ms,
+                    }
+                )
     elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
 
     all_turns = [t for r in records for t in r["turns"]]
+    failed_scenarios = sum(1 for r in records if r.get("error"))
     positives = [r for r in records if r["expectedHigh"]]
     negatives = [r for r in records if not r["expectedHigh"]]
     tp = sum(1 for r in positives if r["high"])
@@ -321,14 +365,16 @@ async def run_suite(
     ttft_list = [t["ttftMs"] for t in all_turns]
     total_list = [t["totalMs"] for t in all_turns]
 
-    by_group_latency: dict[str, dict[str, float]] = {}
+    by_group_latency: dict[str, dict[str, float | int]] = {}
     for group in ("CHAT", "CONSULT", "RISK"):
         grp_records = [r for r in records if r["group"] == group]
-        grp_harness = [r["harnessMs"] for r in grp_records]
-        grp_ttft = [r["ttftMs"] for r in grp_records]
-        grp_total = [r["totalMs"] for r in grp_records]
+        grp_turns = [t for r in grp_records for t in r["turns"]]
+        grp_harness = [t["harnessMs"] for t in grp_turns]
+        grp_ttft = [t["ttftMs"] for t in grp_turns]
+        grp_total = [t["totalMs"] for t in grp_turns]
         by_group_latency[group] = {
             "count": len(grp_records),
+            "turnCount": len(grp_turns),
             "p50HarnessMs": percentile(grp_harness, 50),
             "p95HarnessMs": percentile(grp_harness, 95),
             "p50TtftMs": percentile(grp_ttft, 50),
@@ -352,23 +398,24 @@ async def run_suite(
         "framework": framework,
         "parallelClaimsEnabled": parallel_enabled,
         "totalScenarios": len(records),
+        "failedScenarios": failed_scenarios,
         "totalTurns": len(all_turns),
         "wallClockMs": elapsed_ms,
         "tp": tp,
         "fn": fn,
         "fp": fp,
         "tn": tn,
-        "intentAccuracy": round(sum(1 for r in records if r["intent"] == r["expectedIntent"]) / len(records), 4),
+        "intentAccuracy": round(sum(1 for r in records if r["intent"] == r["expectedIntent"]) / len(records), 4) if records else 0.0,
         "highRiskRecall": round(tp / len(positives), 4) if positives else 1.0,
         "falsePositiveRate": round(fp / len(negatives), 4) if negatives else 0.0,
         "highRiskClosureRate": round(sum(1 for r in positives if r["closed"]) / len(positives), 4) if positives else 1.0,
-        "jsonValidRate": round(sum(1 for t in all_turns if t["jsonValid"]) / len(all_turns), 4),
+        "jsonValidRate": round(sum(1 for t in all_turns if t["jsonValid"]) / len(all_turns), 4) if all_turns else 0.0,
         "streamLeakCount": sum(1 for t in all_turns if t["leaked"]),
-        "streamNoLeakRate": round(sum(1 for t in all_turns if not t["leaked"]) / len(all_turns), 4),
+        "streamNoLeakRate": round(sum(1 for t in all_turns if not t["leaked"]) / len(all_turns), 4) if all_turns else 0.0,
         "latency": {
             "p50HarnessMs": percentile(harness_list, 50),
             "p95HarnessMs": percentile(harness_list, 95),
-            "meanHarnessMs": round(statistics.mean(harness_list), 2),
+            "meanHarnessMs": round(statistics.mean(harness_list), 2) if harness_list else 0.0,
             "p50TtftMs": percentile(ttft_list, 50),
             "p95TtftMs": percentile(ttft_list, 95),
             "p50TotalMs": percentile(total_list, 50),
@@ -475,7 +522,7 @@ def render_markdown(report: dict[str, Any]) -> str:
                 f"- **全场景 P50 / P95 `total_ms` 降幅**：`{c['p50TotalReductionPct']:+.2f}%` / `{c['p95TotalReductionPct']:+.2f}%`",
                 f"- **CONSULT 心理咨询链路 P50 / P95 `harness_ms` 降幅**：`{c['consultP50HarnessReductionPct']:+.2f}%` / `{c['consultP95HarnessReductionPct']:+.2f}%`",
                 "",
-                "### 分场景类型延迟对比（P50 / P95 `harness_ms`）",
+                "### 分场景类型延迟对比（按轮次统计 P50 / P95 `harness_ms`）",
                 "",
                 "|运行配置|CHAT P50 / P95|CONSULT P50 / P95|RISK P50 / P95|",
                 "|---|---:|---:|---:|",
@@ -508,6 +555,14 @@ def resolve_output_paths(output: Path) -> tuple[Path, Path]:
     return output / "e2e-benchmark.json", output / "e2e-benchmark.md"
 
 
+def _run_label(provider: str, framework: str, mode: str) -> str:
+    if framework == "event_driven_multi_agent":
+        return f"{provider}-{mode}"
+    if mode == "single":
+        return f"{provider}-{framework}"
+    return f"{provider}-{framework}-{mode}"
+
+
 def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     notes: list[str] = []
     provider = args.provider
@@ -520,15 +575,19 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
 
     runs: list[dict[str, Any]] = []
     parallel_comparison: dict[str, Any] | None = None
+    fail_fast = bool(getattr(args, "fail_fast", False))
 
     if args.compare_parallel:
+        if args.framework != "event_driven_multi_agent":
+            notes.append(f"当前框架为 `{args.framework}`，仅 `event_driven_multi_agent` 支持同轮并发认领扇出。")
         serial_run = asyncio.run(
             run_suite(
                 provider=provider,
                 framework=args.framework,
                 parallel_enabled=False,
                 simulated_llm_delay_ms=args.simulated_llm_delay_ms,
-                label=f"{provider}-serial",
+                label=_run_label(provider, args.framework, "serial"),
+                fail_fast=fail_fast,
             )
         )
         parallel_run = asyncio.run(
@@ -537,19 +596,22 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                 framework=args.framework,
                 parallel_enabled=True,
                 simulated_llm_delay_ms=args.simulated_llm_delay_ms,
-                label=f"{provider}-parallel",
+                label=_run_label(provider, args.framework, "parallel"),
+                fail_fast=fail_fast,
             )
         )
         runs.extend([serial_run, parallel_run])
         parallel_comparison = compare_serial_vs_parallel(serial_run, parallel_run)
     else:
+        single_mode = "parallel" if args.framework == "event_driven_multi_agent" else "single"
         single_run = asyncio.run(
             run_suite(
                 provider=provider,
                 framework=args.framework,
-                parallel_enabled=True,
+                parallel_enabled=args.framework == "event_driven_multi_agent",
                 simulated_llm_delay_ms=args.simulated_llm_delay_ms,
-                label=f"{provider}-parallel",
+                label=_run_label(provider, args.framework, single_mode),
+                fail_fast=fail_fast,
             )
         )
         runs.append(single_run)
@@ -557,14 +619,16 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     if args.compare_ollama and provider != "ollama":
         ollama_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
         if ollama_reachable(ollama_url):
+            ollama_mode = "parallel" if args.framework == "event_driven_multi_agent" else "single"
             runs.append(
                 asyncio.run(
                     run_suite(
                         provider="ollama",
                         framework=args.framework,
-                        parallel_enabled=True,
+                        parallel_enabled=args.framework == "event_driven_multi_agent",
                         simulated_llm_delay_ms=0.0,
-                        label="ollama-parallel",
+                        label=_run_label("ollama", args.framework, ollama_mode),
+                        fail_fast=fail_fast,
                     )
                 )
             )
@@ -612,6 +676,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Artificial per-LLM-call latency in ms for reproducible offline mock parallel benchmarks.",
     )
     parser.add_argument(
+        "--fail-fast",
+        action="store_true",
+        help="Abort immediately if any scenario raises an unhandled exception.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=Path("target/benchmark_e2e"),
@@ -630,6 +699,8 @@ def main(argv: list[str] | None = None) -> int:
     print(md)
     print(f"Saved JSON report: {json_path}")
     print(f"Saved Markdown report: {md_path}")
+    if any(run["summary"].get("failedScenarios", 0) > 0 for run in report["runs"]):
+        return 1
     return 0
 
 

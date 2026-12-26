@@ -66,4 +66,4 @@
 |U34|为痛经就诊整理症状记录|1|0|
 |U35|管理嗜睡带来的实验安全风险和反馈用药反应|1|0|
 
-[来源与待审角色](sources.md) · [首测](first.json) · [修复后逐题结果](report.json) · [Chroma](storage.json) · [默认库回归](default/benchmark.md)
+> 说明：原始离线产物（`sources.md`、`first.json`、`report.json`、`storage.json`、`default/benchmark.md`）未随 Git 仓库提交，仅保留本验收结论与汇总指标。

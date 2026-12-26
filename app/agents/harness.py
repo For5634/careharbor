@@ -5,7 +5,9 @@ import logging
 import uuid
 from dataclasses import dataclass
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.agents.factory import create_agent_runtime
 from app.agents.runtime import AgentStep
@@ -77,10 +79,17 @@ class CareHarborAgentHarness:
         self.emergency_required = has_high_risk_signal(request.message)
         original_input = request.message.strip()
         model_input = self.privacy.sanitize(original_input)
-        if request.requestId and self.db.get(ChatTurn, f"{user.id}:{request.requestId}"):
+        request_key = f"{user.id}:{request.requestId}" if request.requestId else f"{user.id}:{uuid.uuid4().hex}"
+        if request.requestId and self.db.get(ChatTurn, request_key):
             raise DuplicateTurn()
         session = self._resolve_session(user, request.sessionId, original_input)
-        agent_run = create_agent_runtime(self.db, self.settings).run(user, session, original_input, model_input)
+        try:
+            agent_run = create_agent_runtime(self.db, self.settings, memory=self.memory).run(
+                user, session, original_input, model_input
+            )
+        except Exception:
+            self.db.rollback()
+            raise
         if self.emergency_required or agent_run.risk_level.value == "HIGH":
             if agent_run.assessment is None or agent_run.assessment.risk.value != "HIGH":
                 agent_run.assessment = emergency("安全底线升级")
@@ -88,8 +97,7 @@ class CareHarborAgentHarness:
             agent_run.intent, agent_run.assessment = adjudicate(agent_run.intent, agent_run.assessment)
             agent_run.risk_level = agent_run.assessment.risk
         self.emergency_required = agent_run.risk_level.value == "HIGH"
-        turn = ChatTurn(request_key=f"{user.id}:{request.requestId or uuid.uuid4().hex}",
-                        session_id=session.id, status="STREAMING")
+        turn = ChatTurn(request_key=request_key, session_id=session.id, status="STREAMING")
         self.db.add(turn)
         self.db.add(ChatMessage(user_id=user.id, session_id=session.id,
                                 role=MessageRole.USER.value, content=original_input))
@@ -109,6 +117,11 @@ class CareHarborAgentHarness:
             self.db.commit()
             self.turn = turn
             self.memory.append(session.public_id, MessageRole.USER.value, original_input)
+        except IntegrityError as exc:
+            self.db.rollback()
+            if request.requestId and self.db.get(ChatTurn, request_key) is not None:
+                raise DuplicateTurn() from exc
+            raise
         except Exception:
             self.db.rollback()
             raise
@@ -164,7 +177,11 @@ class CareHarborAgentHarness:
         if tool_plan.enqueued:
             return ["queued"]
         if self.settings.tool_queue_enabled:
-            ToolQueueService(self.db, self.settings).enqueue_report(tool_plan.report_id, tool_plan.risk_level)
+            await run_in_threadpool(
+                ToolQueueService(self.db, self.settings).enqueue_report,
+                tool_plan.report_id,
+                tool_plan.risk_level,
+            )
             return ["queued"]
         return await asyncio.wait_for(CareHarborMcpToolClient(self.settings).handle_report(
             tool_plan.report_id, tool_plan.risk_level), timeout=15)
@@ -184,8 +201,7 @@ class CareHarborAgentHarness:
             return session
         session = ChatSession(public_id=uuid.uuid4().hex, user_id=user.id, title=text[:36])
         self.db.add(session)
-        self.db.commit()
-        self.db.refresh(session)
+        self.db.flush()
         return session
 
     def _create_report(self, user: UserAccount, session: ChatSession, text: str, agent_run) -> PsychologicalReport | None:
