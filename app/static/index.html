@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CareHarbor 登录</title>
-  <link rel="stylesheet" href="/styles.css?v=role-split-20260617">
+  <link rel="stylesheet" href="/styles.css?v=careharbor-v2">
 </head>
 <body class="portal-page">
   <header class="topbar portal-topbar">
@@ -37,6 +37,15 @@
         <button class="primary full" type="submit">登录并进入</button>
         <p id="loginState" class="hint">请输入由管理员分配的账号和密码</p>
       </form>
+
+      <div id="demoQuickLogin" class="demo-quick-login" hidden>
+        <p class="panel-label">DEMO QUICK ACCESS</p>
+        <div class="demo-actions">
+          <button id="demoStudentBtn" class="ghost" type="button">一键体验学生端</button>
+          <button id="demoAdminBtn" class="ghost" type="button">一键体验管理员端</button>
+        </div>
+        <p class="hint">当前为在线演示环境，点击即可自动填充演示账号并进入对应工作台。</p>
+      </div>
     </section>
 
     <section class="entry-grid" aria-label="角色入口说明">
@@ -48,11 +57,11 @@
       <article class="entry-card admin-entry">
         <span class="entry-kicker">COUNSELOR ADMIN</span>
         <h3>管理员端</h3>
-        <p>只提供风险报告、个案闭环、知识库维护和系统数据。</p>
+        <p>只提供风险报告、个案闭环、Agent Trace 回放、工具队列运维与知识库维护。</p>
       </article>
     </section>
   </main>
 
-  <script src="/app.js?v=role-split-20260617"></script>
+  <script src="/app.js?v=careharbor-v2"></script>
 </body>
 </html>

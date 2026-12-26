@@ -2,8 +2,8 @@ from typing import Annotated
 from pathlib import Path
 from starlette.concurrency import run_in_threadpool
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.agents.factory import agent_framework_status
@@ -11,13 +11,27 @@ from app.agents.runtime import AgentRuntimeService
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import authenticate_credentials, create_access_token, current_user, require_admin
-from app.models.entities import UserAccount
-from app.schemas.dtos import StudentReportResponse, AuthLoginRequest, KnowledgeIngestRequest, KnowledgeIngestResponse, ChatRequest, authority
+from app.models.entities import RiskCase, UserAccount
+from app.schemas.dtos import (
+    AuthLoginRequest,
+    CaseAckRequest,
+    CaseNoteCreateRequest,
+    CaseNoteResponse,
+    ChatRequest,
+    KnowledgeIngestRequest,
+    KnowledgeIngestResponse,
+    RiskCaseResponse,
+    StudentReportResponse,
+    ToolJobResponse,
+    authority,
+)
 from app.services.chat import ChatService
 from app.services.knowledge import KnowledgeService
 from app.services.model_assets import finetuned_model_status
 from app.services.report import ReportService
 from app.services.skills import CareHarborSkillLibrary
+from app.services.tool_queue import ToolQueueService
+from app.services.tools import ToolOrchestrationService
 
 router = APIRouter()
 
@@ -25,6 +39,33 @@ router = APIRouter()
 @router.get("/actuator/health")
 def health():
     return {"status": "UP"}
+
+
+@router.get("/config")
+def app_config():
+    return {"status": "ok", "app": "CareHarbor", "version": "0.1.0"}
+
+
+@router.get("/api/demo/info")
+def demo_info():
+    settings = get_settings()
+    is_production = settings.app_environment.strip().lower() == "production"
+    if not settings.demo_quick_login or is_production:
+        return {"enabled": False}
+    return {
+        "enabled": True,
+        "environment": settings.app_environment,
+        "accounts": {
+            "student": {
+                "username": settings.bootstrap_student_username,
+                "password": settings.bootstrap_student_password,
+            },
+            "admin": {
+                "username": settings.bootstrap_admin_username,
+                "password": settings.bootstrap_admin_password,
+            },
+        },
+    }
 
 
 @router.get("/api/profile")
@@ -128,6 +169,19 @@ def admin_excel(_: Annotated[UserAccount, Depends(require_admin)], db: Annotated
     return ReportService(db).excel_records()
 
 
+@router.get("/api/admin/excel/download")
+def admin_excel_download(_: Annotated[UserAccount, Depends(require_admin)]):
+    settings = get_settings()
+    path = Path(settings.excel_path)
+    if not path.is_file():
+        raise HTTPException(404, "Excel 风险台账文件尚未生成")
+    return FileResponse(
+        path=path,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        filename=path.name,
+    )
+
+
 @router.get("/api/admin/alerts")
 def admin_alerts(_: Annotated[UserAccount, Depends(require_admin)], db: Annotated[Session, Depends(get_db)]):
     return ReportService(db).alert_records()
@@ -138,9 +192,55 @@ def admin_cases(_: Annotated[UserAccount, Depends(require_admin)], db: Annotated
     return ReportService(db).risk_cases()
 
 
+@router.post("/api/admin/cases/{case_id}/ack", response_model=RiskCaseResponse)
+def admin_ack_case(
+    case_id: int,
+    admin: Annotated[UserAccount, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    request: CaseAckRequest = Body(default_factory=CaseAckRequest),
+):
+    if db.get(RiskCase, case_id) is None:
+        raise HTTPException(404, f"未找到个案 #{case_id}")
+    case = ToolOrchestrationService(db, get_settings()).acknowledge_case(case_id, admin.username, request.note)
+    return RiskCaseResponse(
+        id=case.id,
+        reportId=case.report_id,
+        riskLevel=case.risk_level,
+        status=case.status,
+        owner=case.owner,
+        summary=case.summary,
+        handoffSummary=case.handoff_summary,
+        acknowledgedBy=case.acknowledged_by,
+        acknowledgedAt=case.acknowledged_at,
+        createdAt=case.created_at,
+        updatedAt=case.updated_at,
+    )
+
+
 @router.get("/api/admin/cases/{case_id}/notes")
 def admin_case_notes(case_id: int, _: Annotated[UserAccount, Depends(require_admin)], db: Annotated[Session, Depends(get_db)]):
     return ReportService(db).case_notes(case_id)
+
+
+@router.post("/api/admin/cases/{case_id}/notes", response_model=CaseNoteResponse)
+def admin_add_case_note(
+    case_id: int,
+    request: CaseNoteCreateRequest,
+    admin: Annotated[UserAccount, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    if not request.note.strip():
+        raise HTTPException(422, "跟进记录不能为空")
+    if db.get(RiskCase, case_id) is None:
+        raise HTTPException(404, f"未找到个案 #{case_id}")
+    record = ToolOrchestrationService(db, get_settings()).add_case_note(case_id, admin.username, request.note)
+    return CaseNoteResponse(
+        id=record.id,
+        caseId=record.case_id,
+        actor=record.actor,
+        note=record.note,
+        createdAt=record.created_at,
+    )
 
 
 @router.get("/api/admin/tool-jobs")
@@ -151,6 +251,31 @@ def admin_tool_jobs(_: Annotated[UserAccount, Depends(require_admin)], db: Annot
 @router.get("/api/admin/dead-letters")
 def admin_dead_letters(_: Annotated[UserAccount, Depends(require_admin)], db: Annotated[Session, Depends(get_db)]):
     return ReportService(db).dead_letters()
+
+
+@router.post("/api/admin/dead-letters/{dlq_id}/retry", response_model=ToolJobResponse)
+def admin_retry_dead_letter(
+    dlq_id: int,
+    admin: Annotated[UserAccount, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    try:
+        job = ToolQueueService(db, get_settings()).retry_dead_letter(dlq_id, admin.username)
+    except LookupError as exc:
+        raise HTTPException(404, f"未找到死信记录 #{dlq_id}") from exc
+    return ToolJobResponse(
+        id=job.id,
+        reportId=job.report_id,
+        kind=job.kind,
+        status=job.status,
+        attempts=job.attempts,
+        maxAttempts=job.max_attempts,
+        dependsOnJobId=job.depends_on_job_id,
+        runAfter=job.run_after,
+        lastError=job.last_error,
+        createdAt=job.created_at,
+        updatedAt=job.updated_at,
+    )
 
 
 @router.get("/api/admin/agent-traces")

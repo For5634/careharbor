@@ -2,12 +2,18 @@ const AUTH_KEY = "careharbor.auth";
 
 const state = {
   profile: null,
-  modelName: "mock"
+  modelName: "mock",
+  activeTab: "cases",
+  selectedTraceId: null,
+  traces: [],
+  cases: [],
+  caseNotes: new Map()
 };
 
 const els = {
   serviceState: document.querySelector("#serviceState"),
   modelState: document.querySelector("#modelState"),
+  frameworkState: document.querySelector("#frameworkState"),
   activeAccount: document.querySelector("#activeAccount"),
   switchAccount: document.querySelector("#switchAccount"),
   refreshAdmin: document.querySelector("#refreshAdmin"),
@@ -16,11 +22,41 @@ const els = {
   metricCases: document.querySelector("#metricCases"),
   metricExcel: document.querySelector("#metricExcel"),
   metricAlerts: document.querySelector("#metricAlerts"),
+  metricTraces: document.querySelector("#metricTraces"),
+  tabBadgeCases: document.querySelector("#tabBadgeCases"),
+  tabBadgeTraces: document.querySelector("#tabBadgeTraces"),
+  tabBadgeTools: document.querySelector("#tabBadgeTools"),
+  tabBadgeKnowledge: document.querySelector("#tabBadgeKnowledge"),
+  tabButtons: Array.from(document.querySelectorAll(".tab-btn")),
+  tabPanels: {
+    cases: document.querySelector("#tab-cases"),
+    traces: document.querySelector("#tab-traces"),
+    tools: document.querySelector("#tab-tools"),
+    knowledge: document.querySelector("#tab-knowledge")
+  },
+  downloadExcel: document.querySelector("#downloadExcel"),
+  excelDownloadState: document.querySelector("#excelDownloadState"),
+  casesSummary: document.querySelector("#casesSummary"),
+  reportsSummary: document.querySelector("#reportsSummary"),
   cases: document.querySelector("#cases"),
   reports: document.querySelector("#reports"),
   conversationState: document.querySelector("#conversationState"),
   conversationDetail: document.querySelector("#conversationDetail"),
+  runtimeMeta: document.querySelector("#runtimeMeta"),
+  agentCards: document.querySelector("#agentCards"),
+  skillsGrid: document.querySelector("#skillsGrid"),
+  tracesSummary: document.querySelector("#tracesSummary"),
+  traceList: document.querySelector("#traceList"),
+  traceDetailMeta: document.querySelector("#traceDetailMeta"),
+  traceDetail: document.querySelector("#traceDetail"),
+  dlqActionState: document.querySelector("#dlqActionState"),
+  deadLetters: document.querySelector("#deadLetters"),
+  jobsSummary: document.querySelector("#jobsSummary"),
+  toolJobs: document.querySelector("#toolJobs"),
+  auditsSummary: document.querySelector("#auditsSummary"),
+  toolAudits: document.querySelector("#toolAudits"),
   knowledgeState: document.querySelector("#knowledgeState"),
+  knowledgeStatusGrid: document.querySelector("#knowledgeStatusGrid"),
   knowledgeUploadForm: document.querySelector("#knowledgeUploadForm"),
   knowledgeFile: document.querySelector("#knowledgeFile"),
   knowledgeUploadState: document.querySelector("#knowledgeUploadState"),
@@ -53,15 +89,37 @@ async function api(path, options = {}) {
   const headers = { ...(options.headers || {}), Authorization: authHeader() };
   const response = await fetch(path, { ...options, headers });
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(text || `${response.status} ${response.statusText}`);
+    let detail = "";
+    try {
+      const data = await response.json();
+      detail = data.detail || JSON.stringify(data);
+    } catch {
+      detail = await response.text();
+    }
+    throw new Error(detail || `${response.status} ${response.statusText}`);
   }
   return response;
 }
 
 function setPill(el, text, tone = "ok") {
+  if (!el) return;
   el.textContent = text;
   el.className = `pill ${tone}`;
+}
+
+function makeBadge(text, tone = "neutral") {
+  const span = document.createElement("span");
+  span.className = `badge badge-${tone}`;
+  span.textContent = text;
+  return span;
+}
+
+function statusTone(status) {
+  const s = (status || "").toUpperCase();
+  if (["HIGH", "DEAD", "FAILED", "BLOCKED", "DOWN", "SAFETY_OVERRIDE"].includes(s)) return "danger";
+  if (["MEDIUM", "PENDING", "RUNNING", "OPEN", "SIMULATED", "DEGRADED", "REQUEUED"].includes(s)) return "warn";
+  if (["LOW", "SUCCESS", "READY", "AUTHORIZED", "ACKNOWLEDGED", "UP", "OK", "ALERT_SENT", "FINAL_ACCEPTED"].includes(s)) return "ok";
+  return "neutral";
 }
 
 function isAdmin(profile) {
@@ -82,6 +140,19 @@ function roleLabel(role) {
   if (value === "ASSISTANT") return "CareHarbor";
   if (value === "SYSTEM") return "系统";
   return role || "未知角色";
+}
+
+function switchTab(tabName) {
+  if (!els.tabPanels[tabName]) return;
+  state.activeTab = tabName;
+  for (const button of els.tabButtons) {
+    const active = button.dataset.tab === tabName;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", active ? "true" : "false");
+  }
+  for (const [key, panel] of Object.entries(els.tabPanels)) {
+    panel.hidden = key !== tabName;
+  }
 }
 
 async function checkHealth() {
@@ -113,46 +184,116 @@ async function loadProfile() {
 }
 
 async function loadAgentStatus() {
-  const response = await api("/api/agent/status");
-  const status = await response.json();
-  state.modelName = status.model || "mock";
-  if (status.realModelEnabled) {
-    setPill(els.modelState, `${status.provider} / ${displayModel(state.modelName)}`, "ok");
-  } else {
-    setPill(els.modelState, "mock 演示", "warn");
+  try {
+    const response = await api("/api/agent/status");
+    const status = await response.json();
+    state.modelName = status.model || "mock";
+    if (status.realModelEnabled) {
+      setPill(els.modelState, `${status.provider} / ${displayModel(state.modelName)}`, "ok");
+    } else {
+      setPill(els.modelState, "mock 演示", "warn");
+    }
+    const activeFw = status.agentFramework?.active || "unknown";
+    setPill(els.frameworkState, `编排: ${activeFw}`, "ok");
+    renderAgentOverview(status);
+  } catch (error) {
+    setPill(els.frameworkState, "编排读取失败", "danger");
+    els.runtimeMeta.textContent = `读取失败：${error.message}`;
+  }
+}
+
+function renderAgentOverview(status) {
+  const fw = status.agentFramework || {};
+  const loop = status.loop || {};
+  els.runtimeMeta.textContent = `活跃框架 ${fw.active || "-"} · 调度器 ${loop.scheduler || "-"} · 最大步数 ${loop.maxSteps ?? "-"}`;
+
+  els.agentCards.innerHTML = "";
+  const agents = status.agents || [];
+  for (const agent of agents) {
+    const card = document.createElement("article");
+    card.className = "mini-card";
+    const head = document.createElement("div");
+    head.className = "mini-card-head";
+    const name = document.createElement("strong");
+    name.textContent = agent.name;
+    head.append(name, makeBadge(agent.status || "READY", statusTone(agent.status)));
+    const desc = document.createElement("p");
+    desc.textContent = agent.description || "";
+    card.append(head, desc);
+    els.agentCards.append(card);
+  }
+
+  els.skillsGrid.innerHTML = "";
+  const skills = status.skills || [];
+  for (const skill of skills) {
+    const card = document.createElement("article");
+    card.className = "skill-card";
+    const head = document.createElement("div");
+    head.className = "mini-card-head";
+    const name = document.createElement("strong");
+    name.textContent = skill.name;
+    head.append(name, makeBadge(skill.status || "READY", statusTone(skill.status)));
+    const desc = document.createElement("p");
+    desc.textContent = skill.description || "";
+    const path = document.createElement("code");
+    path.textContent = skill.path || "";
+    card.append(head, desc, path);
+    els.skillsGrid.append(card);
   }
 }
 
 async function loadAdminDashboard() {
-  const [reportsRes, casesRes, excelRes, alertsRes] = await Promise.all([
+  const [reportsRes, casesRes, excelRes, alertsRes, tracesRes, jobsRes, auditsRes, dlqRes] = await Promise.all([
     api("/api/admin/reports"),
     api("/api/admin/cases"),
     api("/api/admin/excel-records"),
-    api("/api/admin/alerts")
+    api("/api/admin/alerts"),
+    api("/api/admin/agent-traces"),
+    api("/api/admin/tool-jobs"),
+    api("/api/admin/tool-audits"),
+    api("/api/admin/dead-letters")
   ]);
-  const reports = await reportsRes.json();
-  const cases = await casesRes.json();
-  const excel = await excelRes.json();
-  const alerts = await alertsRes.json();
+
+  const [reports, cases, excel, alerts, traces, jobs, audits, deadLetters] = await Promise.all([
+    reportsRes.json(),
+    casesRes.json(),
+    excelRes.json(),
+    alertsRes.json(),
+    tracesRes.json(),
+    jobsRes.json(),
+    auditsRes.json(),
+    dlqRes.json()
+  ]);
+
+  state.cases = cases;
+  state.traces = traces;
+
   els.metricReports.textContent = reports.length;
   els.metricHigh.textContent = reports.filter((item) => item.riskLevel === "HIGH").length;
   els.metricCases.textContent = cases.length;
   els.metricExcel.textContent = excel.length;
   els.metricAlerts.textContent = alerts.length;
+  els.metricTraces.textContent = `${traces.length} / ${deadLetters.length}`;
+
+  els.tabBadgeCases.textContent = `${cases.length}/${reports.length}`;
+  els.tabBadgeTraces.textContent = String(traces.length);
+  els.tabBadgeTools.textContent = deadLetters.length > 0 ? `${jobs.length} · DLQ ${deadLetters.length}` : String(jobs.length);
+
+  els.casesSummary.textContent = `${cases.length} 个个案`;
+  els.reportsSummary.textContent = `${reports.length} 条报告`;
+  els.tracesSummary.textContent = `${traces.length} 条 Trace`;
+  els.jobsSummary.textContent = `${jobs.length} 个任务`;
+  els.auditsSummary.textContent = `${audits.length} 条审计`;
+
   renderCases(cases);
   renderReports(reports);
+  renderTraces(traces);
+  renderDeadLetters(deadLetters);
+  renderToolJobs(jobs);
+  renderToolAudits(audits);
 }
 
-async function loadKnowledgeStatus() {
-  try {
-    const response = await api("/api/admin/knowledge/status");
-    const status = await response.json();
-    const vector = status.vectorAvailable ? `向量 ${status.vectorChunks ?? 0}` : "向量不可用";
-    els.knowledgeState.textContent = `DB ${status.databaseChunks} 片段 · ${vector}`;
-  } catch (error) {
-    els.knowledgeState.textContent = `读取失败：${error.message}`;
-  }
-}
+/* ---------- Tab 1: Cases & Reports ---------- */
 
 function renderCases(cases) {
   els.cases.innerHTML = "";
@@ -162,25 +303,182 @@ function renderCases(cases) {
   }
   for (const item of cases) {
     const card = document.createElement("article");
-    card.className = `case-card risk-${item.riskLevel.toLowerCase()}`;
+    card.className = `case-card risk-${(item.riskLevel || "low").toLowerCase()}`;
+    card.dataset.caseId = String(item.id);
 
     const head = document.createElement("div");
     head.className = "case-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "inline-badges";
     const title = document.createElement("strong");
-    title.textContent = `个案 #${item.id} · ${item.status}`;
+    title.textContent = `个案 #${item.id}`;
+    titleWrap.append(title, makeBadge(item.riskLevel, statusTone(item.riskLevel)), makeBadge(item.status, statusTone(item.status)));
     const time = document.createElement("span");
     time.textContent = displayTime(item.updatedAt);
-    head.append(title, time);
+    head.append(titleWrap, time);
 
     const meta = document.createElement("small");
-    meta.textContent = `报告 #${item.reportId} · ${item.riskLevel} · 负责人 ${item.owner || "未分配"}`;
+    const ackPart = item.acknowledgedBy
+      ? ` · 接手人 ${item.acknowledgedBy} (${displayTime(item.acknowledgedAt)})`
+      : " · 待接手";
+    meta.textContent = `报告 #${item.reportId} · 负责人 ${item.owner || "未分配"}${ackPart}`;
+
     const summary = document.createElement("p");
     summary.textContent = item.summary || "";
-    const handoff = document.createElement("pre");
-    handoff.textContent = item.handoffSummary || "";
 
-    card.append(head, meta, summary, handoff);
+    const handoffDetails = document.createElement("details");
+    handoffDetails.className = "handoff-details";
+    const handoffSummary = document.createElement("summary");
+    handoffSummary.textContent = "查看辅导员交接摘要";
+    const handoffPre = document.createElement("pre");
+    handoffPre.textContent = item.handoffSummary || "无交接摘要";
+    handoffDetails.append(handoffSummary, handoffPre);
+
+    const actionRow = document.createElement("div");
+    actionRow.className = "case-actions";
+
+    const ackBtn = document.createElement("button");
+    ackBtn.type = "button";
+    ackBtn.className = item.status === "ACKNOWLEDGED" ? "ghost btn-sm" : "primary btn-sm";
+    ackBtn.textContent = item.status === "ACKNOWLEDGED" ? "重新确认接手" : "确认接手";
+
+    const refreshNotesBtn = document.createElement("button");
+    refreshNotesBtn.type = "button";
+    refreshNotesBtn.className = "ghost btn-sm";
+    refreshNotesBtn.textContent = "刷新跟进记录";
+
+    const statusMsg = document.createElement("span");
+    statusMsg.className = "hint";
+
+    actionRow.append(ackBtn, refreshNotesBtn, statusMsg);
+
+    const notesWrap = document.createElement("div");
+    notesWrap.className = "case-notes-wrap";
+    const notesTitle = document.createElement("p");
+    notesTitle.className = "panel-label";
+    notesTitle.textContent = "跟进记录（NOTES）";
+    const notesList = document.createElement("div");
+    notesList.className = "case-notes-list";
+    notesList.textContent = "正在加载跟进记录...";
+    notesWrap.append(notesTitle, notesList);
+
+    const noteForm = document.createElement("form");
+    noteForm.className = "note-form";
+    const noteInput = document.createElement("input");
+    noteInput.type = "text";
+    noteInput.maxLength = 2000;
+    noteInput.placeholder = "输入辅导员跟进记录（如：已电话联系学生并预约面谈）";
+    noteInput.required = true;
+    const noteSubmit = document.createElement("button");
+    noteSubmit.type = "submit";
+    noteSubmit.className = "primary btn-sm";
+    noteSubmit.textContent = "提交记录";
+    noteForm.append(noteInput, noteSubmit);
+
+    ackBtn.addEventListener("click", async () => {
+      ackBtn.disabled = true;
+      statusMsg.textContent = "正在确认接手...";
+      try {
+        await api(`/api/admin/cases/${item.id}/ack`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note: "" })
+        });
+        statusMsg.textContent = "已确认接手";
+        await loadAdminDashboard();
+      } catch (error) {
+        statusMsg.textContent = `确认失败：${error.message}`;
+        ackBtn.disabled = false;
+      }
+    });
+
+    refreshNotesBtn.addEventListener("click", () => loadCaseNotes(item.id, notesList, statusMsg));
+
+    noteForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = noteInput.value.trim();
+      if (!text) return;
+      noteSubmit.disabled = true;
+      statusMsg.textContent = "正在提交跟进记录...";
+      try {
+        await api(`/api/admin/cases/${item.id}/notes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note: text })
+        });
+        noteInput.value = "";
+        statusMsg.textContent = "已新增跟进记录";
+        await loadCaseNotes(item.id, notesList, statusMsg);
+      } catch (error) {
+        statusMsg.textContent = `提交失败：${error.message}`;
+      } finally {
+        noteSubmit.disabled = false;
+      }
+    });
+
+    card.append(head, meta, summary, handoffDetails, actionRow, notesWrap, noteForm);
     els.cases.append(card);
+    loadCaseNotes(item.id, notesList);
+  }
+}
+
+async function loadCaseNotes(caseId, container, feedbackEl = null) {
+  try {
+    const response = await api(`/api/admin/cases/${caseId}/notes`);
+    const notes = await response.json();
+    state.caseNotes.set(caseId, notes);
+    renderCaseNotesList(container, notes);
+    if (feedbackEl) feedbackEl.textContent = `共 ${notes.length} 条跟进记录`;
+  } catch (error) {
+    container.textContent = `跟进记录读取失败：${error.message}`;
+  }
+}
+
+function renderCaseNotesList(container, notes) {
+  container.innerHTML = "";
+  if (!notes.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "暂无跟进记录，可点击“确认接手”或下方表单新增。";
+    container.append(empty);
+    return;
+  }
+  for (const note of notes) {
+    const row = document.createElement("div");
+    row.className = "note-item";
+    const meta = document.createElement("div");
+    meta.className = "note-meta";
+    const actor = document.createElement("strong");
+    actor.textContent = note.actor || "admin";
+    const ts = document.createElement("span");
+    ts.textContent = displayTime(note.createdAt);
+    meta.append(actor, ts);
+    const body = document.createElement("p");
+    body.textContent = note.note || "";
+    row.append(meta, body);
+    container.append(row);
+  }
+}
+
+async function downloadExcelLedger() {
+  els.downloadExcel.disabled = true;
+  els.excelDownloadState.textContent = "正在请求 Excel 风险台账...";
+  try {
+    const response = await api("/api/admin/excel/download");
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "careharbor-risk-ledger.xlsx";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    els.excelDownloadState.textContent = `下载成功（${Math.max(1, Math.round(blob.size / 1024))} KB）`;
+  } catch (error) {
+    els.excelDownloadState.textContent = `无法下载：${error.message}`;
+  } finally {
+    els.downloadExcel.disabled = false;
   }
 }
 
@@ -193,16 +491,19 @@ function renderReports(reports) {
   for (const item of reports) {
     const card = document.createElement("button");
     card.type = "button";
-    card.className = `report risk-${item.riskLevel.toLowerCase()}`;
+    card.className = `report risk-${(item.riskLevel || "low").toLowerCase()}`;
     card.dataset.sessionId = item.sessionId;
 
     const head = document.createElement("div");
     head.className = "report-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "inline-badges";
     const title = document.createElement("strong");
-    title.textContent = `${item.displayName} · ${item.riskLevel}`;
+    title.textContent = `${item.displayName} (${item.username})`;
+    titleWrap.append(title, makeBadge(item.riskLevel, statusTone(item.riskLevel)), makeBadge(item.intent, "neutral"));
     const time = document.createElement("span");
     time.textContent = displayTime(item.createdAt);
-    head.append(title, time);
+    head.append(titleWrap, time);
 
     const summary = document.createElement("p");
     summary.textContent = item.summary;
@@ -210,7 +511,7 @@ function renderReports(reports) {
     content.textContent = item.content;
     const action = document.createElement("span");
     action.className = "report-action";
-    action.textContent = "查看会话档案";
+    action.textContent = "查看只读会话档案 →";
 
     card.append(head, summary, content, action);
     card.addEventListener("click", () => loadConversation(item.sessionId));
@@ -276,6 +577,467 @@ function renderConversation(conversation) {
   }
 }
 
+/* ---------- Tab 2: Agent Traces ---------- */
+
+function traceHasSafetyOverride(trace) {
+  const steps = trace.agentSteps || [];
+  return steps.some((step) => step.type === "SAFETY_OVERRIDE" || step.action === "SAFETY_OVERRIDE");
+}
+
+function renderTraces(traces) {
+  els.traceList.innerHTML = "";
+  if (!traces.length) {
+    els.traceList.innerHTML = `<div class="empty small"><strong>暂无 Agent Trace</strong><p>学生端发起对话后，每轮协作轨迹会自动落库。</p></div>`;
+    els.traceDetail.innerHTML = `<div class="empty small"><strong>暂无回放数据</strong><p>等待学生端产生对话 Trace。</p></div>`;
+    els.traceDetailMeta.textContent = "无记录";
+    return;
+  }
+
+  for (const trace of traces) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `trace-item risk-${(trace.riskLevel || "low").toLowerCase()}`;
+    btn.dataset.traceId = String(trace.id);
+    if (state.selectedTraceId === trace.id) {
+      btn.classList.add("active");
+    }
+
+    const head = document.createElement("div");
+    head.className = "report-head";
+    const badges = document.createElement("div");
+    badges.className = "inline-badges";
+    const idLabel = document.createElement("strong");
+    idLabel.textContent = `Trace #${trace.id}`;
+    badges.append(
+      idLabel,
+      makeBadge(trace.intent, "neutral"),
+      makeBadge(trace.riskLevel, statusTone(trace.riskLevel))
+    );
+    if (traceHasSafetyOverride(trace)) {
+      badges.append(makeBadge("SAFETY_OVERRIDE", "danger"));
+    }
+    const ts = document.createElement("span");
+    ts.textContent = displayTime(trace.createdAt);
+    head.append(badges, ts);
+
+    const preview = document.createElement("p");
+    preview.textContent = (trace.sanitizedInput || trace.originalInput || "").slice(0, 110);
+
+    const meta = document.createElement("small");
+    const ragCount = (trace.retrievedKnowledge || []).length;
+    const redacted = trace.originalInput !== trace.sanitizedInput ? " · PII已脱敏" : "";
+    meta.textContent = `用户 ${trace.username || "-"} · 会话 ${(trace.sessionId || "").slice(0, 10)} · RAG ${ragCount} 条${redacted}`;
+
+    btn.append(head, preview, meta);
+    btn.addEventListener("click", () => selectTrace(trace.id));
+    els.traceList.append(btn);
+  }
+
+  const targetId = traces.some((t) => t.id === state.selectedTraceId) ? state.selectedTraceId : traces[0].id;
+  selectTrace(targetId);
+}
+
+function selectTrace(traceId) {
+  state.selectedTraceId = traceId;
+  for (const item of els.traceList.querySelectorAll(".trace-item")) {
+    item.classList.toggle("active", Number(item.dataset.traceId) === traceId);
+  }
+  const trace = state.traces.find((item) => item.id === traceId);
+  if (!trace) return;
+  renderTraceDetail(trace);
+}
+
+function renderTraceDetail(trace) {
+  const hasOverride = traceHasSafetyOverride(trace);
+  els.traceDetailMeta.textContent = `Trace #${trace.id} · ${trace.username || "-"} · ${displayTime(trace.createdAt)}`;
+  els.traceDetail.innerHTML = "";
+
+  if (hasOverride) {
+    const alert = document.createElement("div");
+    alert.className = "override-banner";
+    alert.textContent = "本轮已触发 SAFETY_OVERRIDE：安全底线强制接管并升级至高风险应急处置。";
+    els.traceDetail.append(alert);
+  }
+
+  // 1. PII Comparison
+  const piiSec = document.createElement("section");
+  piiSec.className = "trace-section";
+  const piiHead = document.createElement("div");
+  piiHead.className = "inline-badges";
+  const piiTitle = document.createElement("h3");
+  piiTitle.textContent = "1. PII 脱敏前后对比";
+  const redacted = trace.originalInput !== trace.sanitizedInput;
+  piiHead.append(piiTitle, makeBadge(redacted ? "已执行脱敏" : "无敏感字段变更", redacted ? "warn" : "ok"));
+  const piiGrid = document.createElement("div");
+  piiGrid.className = "pii-compare";
+
+  const origBox = document.createElement("div");
+  origBox.className = "compare-box";
+  const origLabel = document.createElement("span");
+  origLabel.className = "panel-label";
+  origLabel.textContent = "ORIGINAL INPUT（原始输入）";
+  const origPre = document.createElement("pre");
+  origPre.textContent = trace.originalInput || "";
+  origBox.append(origLabel, origPre);
+
+  const sanBox = document.createElement("div");
+  sanBox.className = "compare-box";
+  const sanLabel = document.createElement("span");
+  sanLabel.className = "panel-label";
+  sanLabel.textContent = "SANITIZED INPUT（入模脱敏输入）";
+  const sanPre = document.createElement("pre");
+  sanPre.textContent = trace.sanitizedInput || "";
+  sanBox.append(sanLabel, sanPre);
+
+  piiGrid.append(origBox, sanBox);
+  piiSec.append(piiHead, piiGrid);
+  if (trace.memoryBrief) {
+    const brief = document.createElement("p");
+    brief.className = "hint";
+    brief.textContent = `记忆摘要：${trace.memoryBrief}`;
+    piiSec.append(brief);
+  }
+  els.traceDetail.append(piiSec);
+
+  // 2. Agent Timeline
+  const timelineSec = document.createElement("section");
+  timelineSec.className = "trace-section";
+  const timelineTitle = document.createElement("h3");
+  timelineTitle.textContent = "2. Agent 步进 / 黑板事件时间线";
+  timelineSec.append(timelineTitle);
+
+  const rawSteps = trace.agentSteps || [];
+  const collabEvents = rawSteps.filter((entry) => entry.kind === "agent_event");
+  const legacySteps = rawSteps.filter((entry) => !entry.kind && "action" in entry);
+  const timelineItems = collabEvents.length ? collabEvents : legacySteps;
+
+  if (!timelineItems.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "无步骤记录";
+    timelineSec.append(empty);
+  } else {
+    const list = document.createElement("ol");
+    list.className = "timeline";
+    for (const item of timelineItems) {
+      const li = document.createElement("li");
+      const eventType = item.type || item.action || "EVENT";
+      const actor = item.actor || item.agent || "System";
+      const meta = item.metadata || {};
+      const isOverride = eventType === "SAFETY_OVERRIDE";
+      li.className = isOverride ? "timeline-item timeline-override" : "timeline-item";
+
+      const row = document.createElement("div");
+      row.className = "timeline-head";
+      const left = document.createElement("div");
+      left.className = "inline-badges";
+      const actorEl = document.createElement("strong");
+      actorEl.textContent = actor;
+      left.append(actorEl, makeBadge(eventType, statusTone(eventType)));
+      if (meta.parallel) {
+        left.append(makeBadge("PARALLEL", "ok"));
+      }
+      if (meta.durationMs !== undefined && meta.durationMs !== null) {
+        left.append(makeBadge(`${meta.durationMs} ms`, "neutral"));
+      }
+      if (item.artifactId) {
+        const art = document.createElement("code");
+        art.textContent = item.artifactId;
+        left.append(art);
+      }
+      row.append(left);
+
+      const desc = document.createElement("p");
+      desc.textContent = item.message || item.detail || "";
+      li.append(row);
+      if (desc.textContent) li.append(desc);
+      list.append(li);
+    }
+    timelineSec.append(list);
+  }
+  els.traceDetail.append(timelineSec);
+
+  // 3. RAG Evidence
+  const ragSec = document.createElement("section");
+  ragSec.className = "trace-section";
+  const ragTitle = document.createElement("h3");
+  const knowledge = trace.retrievedKnowledge || [];
+  ragTitle.textContent = `3. RAG 召回证据列表（${knowledge.length} 条）`;
+  ragSec.append(ragTitle);
+  if (!knowledge.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "本轮未触发知识库召回（例如普通闲聊或高风险直达应急回复）。";
+    ragSec.append(empty);
+  } else {
+    const ragList = document.createElement("div");
+    ragList.className = "rag-evidence-list";
+    for (const chunk of knowledge) {
+      const box = document.createElement("article");
+      box.className = "evidence-card";
+      const head = document.createElement("div");
+      head.className = "mini-card-head";
+      const src = document.createElement("strong");
+      src.textContent = chunk.source || "unknown";
+      const scoreText = typeof chunk.score === "number" ? `score ${chunk.score.toFixed(4)}` : "score -";
+      head.append(src, makeBadge(scoreText, "ok"));
+      const body = document.createElement("p");
+      body.textContent = chunk.content || "";
+      box.append(head, body);
+      ragList.append(box);
+    }
+    ragSec.append(ragList);
+  }
+  els.traceDetail.append(ragSec);
+
+  // 4. Psychological Assessment JSON
+  const assessSec = document.createElement("section");
+  assessSec.className = "trace-section";
+  const assessTitle = document.createElement("h3");
+  assessTitle.textContent = "4. 心理评估 JSON";
+  assessSec.append(assessTitle);
+
+  const assessment = trace.assessment || {};
+  const summaryGrid = document.createElement("div");
+  summaryGrid.className = "assess-kv";
+  const fields = [
+    ["意图", trace.intent || "-"],
+    ["风险等级", trace.riskLevel || assessment.risk || "-"],
+    ["情绪标签", assessment.emotion || "-"],
+    ["情绪分数", assessment.emotion_score ?? assessment.emotionScore ?? "-"],
+    ["置信度", assessment.confidence ?? "-"],
+    ["摘要", assessment.summary || "-"]
+  ];
+  for (const [k, v] of fields) {
+    const cell = document.createElement("div");
+    cell.className = "kv-cell";
+    const keyEl = document.createElement("span");
+    keyEl.textContent = k;
+    const valEl = document.createElement("strong");
+    valEl.textContent = String(v);
+    cell.append(keyEl, valEl);
+    summaryGrid.append(cell);
+  }
+  const jsonPre = document.createElement("pre");
+  jsonPre.className = "json-pre";
+  jsonPre.textContent = JSON.stringify(
+    { intent: trace.intent, riskLevel: trace.riskLevel, assessment },
+    null,
+    2
+  );
+  assessSec.append(summaryGrid, jsonPre);
+  els.traceDetail.append(assessSec);
+}
+
+/* ---------- Tab 3: Tool Outbox & Audits ---------- */
+
+function renderDeadLetters(deadLetters) {
+  els.deadLetters.innerHTML = "";
+  if (!deadLetters.length) {
+    els.deadLetters.innerHTML = `<div class="empty small"><strong>死信队列为空</strong><p>当前没有失败超限的工具任务。</p></div>`;
+    return;
+  }
+  for (const dlq of deadLetters) {
+    const card = document.createElement("article");
+    card.className = "ops-card ops-danger";
+
+    const head = document.createElement("div");
+    head.className = "case-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "inline-badges";
+    const title = document.createElement("strong");
+    title.textContent = `死信 #${dlq.id} · ${dlq.kind}`;
+    titleWrap.append(title, makeBadge(`报告 #${dlq.reportId}`, "neutral"));
+    if (dlq.jobId) {
+      titleWrap.append(makeBadge(`Job #${dlq.jobId}`, "danger"));
+    }
+
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "primary btn-sm";
+    retryBtn.textContent = "重试入队";
+    retryBtn.addEventListener("click", async () => {
+      retryBtn.disabled = true;
+      els.dlqActionState.textContent = `正在将死信 #${dlq.id} 重新入队...`;
+      try {
+        const res = await api(`/api/admin/dead-letters/${dlq.id}/retry`, { method: "POST" });
+        const job = await res.json();
+        els.dlqActionState.textContent = `死信 #${dlq.id} 已重置 Job #${job.id} 为 ${job.status} 并写入审计日志`;
+        await loadAdminDashboard();
+      } catch (error) {
+        els.dlqActionState.textContent = `重试失败：${error.message}`;
+        retryBtn.disabled = false;
+      }
+    });
+
+    head.append(titleWrap, retryBtn);
+
+    const reason = document.createElement("p");
+    reason.textContent = `失败原因：${dlq.reason || "-"}`;
+    const meta = document.createElement("small");
+    meta.textContent = `时间 ${displayTime(dlq.createdAt)} · Payload ${dlq.payload || "{}"}`;
+
+    card.append(head, reason, meta);
+    els.deadLetters.append(card);
+  }
+}
+
+function renderToolJobs(jobs) {
+  els.toolJobs.innerHTML = "";
+  if (!jobs.length) {
+    els.toolJobs.innerHTML = `<div class="empty small"><strong>暂无工具任务</strong><p>生成心理报告后，Excel 台账、建档与预警任务会进入 Outbox 队列。</p></div>`;
+    return;
+  }
+  for (const job of jobs) {
+    const card = document.createElement("article");
+    card.className = "ops-card";
+
+    const head = document.createElement("div");
+    head.className = "case-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "inline-badges";
+    const title = document.createElement("strong");
+    title.textContent = `Job #${job.id} · ${job.kind}`;
+    titleWrap.append(
+      title,
+      makeBadge(job.status, statusTone(job.status)),
+      makeBadge(`重试 ${job.attempts}/${job.maxAttempts}`, "neutral")
+    );
+    const ts = document.createElement("span");
+    ts.textContent = displayTime(job.updatedAt);
+    head.append(titleWrap, ts);
+
+    const meta = document.createElement("small");
+    const dep = job.dependsOnJobId ? `依赖 Job #${job.dependsOnJobId}` : "无前置依赖";
+    meta.textContent = `报告 #${job.reportId} · ${dep} · 计划执行 ${displayTime(job.runAfter)}`;
+    card.append(head, meta);
+
+    if (job.lastError) {
+      const err = document.createElement("p");
+      err.className = "ops-error";
+      err.textContent = `最近错误：${job.lastError}`;
+      card.append(err);
+    }
+    els.toolJobs.append(card);
+  }
+}
+
+function renderToolAudits(audits) {
+  els.toolAudits.innerHTML = "";
+  if (!audits.length) {
+    els.toolAudits.innerHTML = `<div class="empty small"><strong>暂无策略审计日志</strong><p>工具执行授权、拦截及死信重试都会在此留痕。</p></div>`;
+    return;
+  }
+  for (const audit of audits) {
+    const card = document.createElement("article");
+    card.className = audit.allowed ? "ops-card" : "ops-card ops-danger";
+
+    const head = document.createElement("div");
+    head.className = "case-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "inline-badges";
+    const title = document.createElement("strong");
+    title.textContent = `Audit #${audit.id} · ${audit.toolName}`;
+    titleWrap.append(
+      title,
+      makeBadge(audit.allowed ? "AUTHORIZED" : "BLOCKED", audit.allowed ? "ok" : "danger"),
+      makeBadge(audit.status, statusTone(audit.status))
+    );
+    const ts = document.createElement("span");
+    ts.textContent = displayTime(audit.createdAt);
+    head.append(titleWrap, ts);
+
+    const reason = document.createElement("p");
+    reason.textContent = `策略 ${audit.policy} · 原因：${audit.reason || "-"}`;
+    const meta = document.createElement("small");
+    meta.textContent = `Job #${audit.jobId ?? "-"} · 报告 #${audit.reportId ?? "-"}`;
+
+    card.append(head, reason, meta);
+    els.toolAudits.append(card);
+  }
+}
+
+/* ---------- Tab 4: Knowledge Base ---------- */
+
+async function loadKnowledgeStatus() {
+  try {
+    const response = await api("/api/admin/knowledge/status");
+    const status = await response.json();
+    const vector = status.vectorAvailable ? `向量 ${status.vectorChunks ?? 0}` : "向量降级/关闭";
+    els.knowledgeState.textContent = `DB ${status.databaseChunks} 分块 · ${vector}`;
+    els.tabBadgeKnowledge.textContent = String(status.databaseChunks ?? 0);
+    renderKnowledgeStatusCards(status);
+  } catch (error) {
+    els.knowledgeState.textContent = `读取失败：${error.message}`;
+  }
+}
+
+function renderKnowledgeStatusCards(status) {
+  els.knowledgeStatusGrid.innerHTML = "";
+  const cards = [
+    {
+      label: "检索链路说明",
+      value: (status.retrievalOrder || []).join(" → ") || `${status.primaryRetrieval || "-"}`,
+      tone: "neutral"
+    },
+    {
+      label: "DB 分块数 / 向量分块数",
+      value: `${status.databaseChunks ?? 0} / ${status.vectorChunks ?? "未索引"}`,
+      tone: status.vectorAvailable ? "ok" : "warn"
+    },
+    {
+      label: "向量健康状态",
+      value: `${status.embeddingHealth || (status.vectorAvailable ? "UP" : "DOWN")}（${status.embeddingHealthDetail || (status.vectorEnabled ? "已启用" : "已禁用")}）`,
+      tone: status.vectorAvailable ? "ok" : "warn"
+    },
+    {
+      label: "是否强制要求向量",
+      value: status.vectorRequired ? "是（Fail-Closed）" : "否（允许 BM25 回退）",
+      tone: status.vectorRequired ? "warn" : "ok"
+    },
+    {
+      label: "Embedding Provider / Model",
+      value: `${status.embeddingProvider || "-"} / ${status.embeddingModel || "-"}`,
+      tone: "neutral"
+    },
+    {
+      label: "Embedding Endpoint",
+      value: status.embeddingEndpoint || "未配置",
+      tone: "neutral"
+    },
+    {
+      label: "混合融合与主题重排",
+      value: `${status.fusionAlgorithm || "weighted_rrf"} (k=${status.rrfK ?? 60}, vec=${status.rrfVectorWeight ?? "-"}, bm25=${status.rrfBm25Weight ?? "-"}) · topicRerank=${status.topicRerankEnabled ? "ON" : "OFF"} · adaptive=${status.adaptiveFusionEnabled ? "ON" : "OFF"}`,
+      tone: "ok"
+    },
+    {
+      label: "检索置信度拒答门禁",
+      value: `${status.confidenceEnabled ? "已开启" : "未开启"} · failClosed=${status.confidenceFailClosed ? "ON" : "OFF"} · 校准表=${status.confidenceCalibrationLoaded ? "已加载" : "未加载"}`,
+      tone: status.confidenceEnabled ? "ok" : "neutral"
+    }
+  ];
+
+  if (status.vectorError || status.embeddingLastError) {
+    cards.push({
+      label: "最近向量/Embedding 诊断",
+      value: status.vectorError || status.embeddingLastError,
+      tone: "danger"
+    });
+  }
+
+  for (const item of cards) {
+    const card = document.createElement("article");
+    card.className = `status-card tone-${item.tone}`;
+    const label = document.createElement("span");
+    label.className = "panel-label";
+    label.textContent = item.label;
+    const value = document.createElement("p");
+    value.textContent = item.value;
+    card.append(label, value);
+    els.knowledgeStatusGrid.append(card);
+  }
+}
+
 async function uploadKnowledgeFile(event) {
   event.preventDefault();
   const file = els.knowledgeFile.files?.[0];
@@ -324,11 +1086,16 @@ function logout() {
   window.location.assign("/");
 }
 
+for (const btn of els.tabButtons) {
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+}
 els.switchAccount.addEventListener("click", logout);
 els.refreshAdmin.addEventListener("click", () => {
+  loadAgentStatus();
   loadAdminDashboard();
   loadKnowledgeStatus();
 });
+els.downloadExcel.addEventListener("click", downloadExcelLedger);
 els.knowledgeUploadForm.addEventListener("submit", uploadKnowledgeFile);
 els.rebuildVector.addEventListener("click", () => runKnowledgeAction("rebuild"));
 els.backupVector.addEventListener("click", () => runKnowledgeAction("backup"));

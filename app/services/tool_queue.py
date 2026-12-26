@@ -81,6 +81,65 @@ class ToolQueueService:
         self.db.flush()
         return job
 
+    def retry_dead_letter(self, dlq_id: int, actor: str) -> ToolJob:
+        from app.models.entities import ToolAuditRecord
+
+        dead_letter = self.db.get(DeadLetterRecord, dlq_id)
+        if dead_letter is None:
+            raise LookupError(f"dead letter {dlq_id} not found")
+        now = datetime.utcnow()
+        job = self.db.get(ToolJob, dead_letter.job_id) if dead_letter.job_id else None
+        if job is not None:
+            job.status = ToolJobStatus.PENDING.value
+            job.attempts = 0
+            job.run_after = now
+            job.last_error = ""
+            job.updated_at = now
+            self.db.add(job)
+        else:
+            job = ToolJob(
+                report_id=dead_letter.report_id,
+                kind=dead_letter.kind,
+                status=ToolJobStatus.PENDING.value,
+                attempts=0,
+                max_attempts=self.settings.tool_queue_max_attempts,
+                run_after=now,
+                last_error="",
+                created_at=now,
+                updated_at=now,
+            )
+            self.db.add(job)
+            self.db.flush()
+            dead_letter.job_id = job.id
+            self.db.add(dead_letter)
+
+        actor_name = (actor or "").strip() or "admin"
+        audit = ToolAuditRecord(
+            job_id=job.id,
+            report_id=job.report_id,
+            tool_name=job.kind,
+            policy="dlq_manual_retry",
+            allowed=True,
+            status="REQUEUED",
+            reason=f"管理员 {actor_name} 手动重试死信 #{dead_letter.id}",
+            payload=json.dumps(
+                {
+                    "dlqId": dead_letter.id,
+                    "jobId": job.id,
+                    "reportId": job.report_id,
+                    "kind": job.kind,
+                    "actor": actor_name,
+                },
+                ensure_ascii=False,
+            ),
+            created_at=now,
+            updated_at=now,
+        )
+        self.db.add(audit)
+        self.db.commit()
+        self.db.refresh(job)
+        return job
+
 
 class RateLimiter:
     def __init__(self, limit_per_minute: int):

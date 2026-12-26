@@ -4,20 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CareHarbor 管理员端</title>
-  <link rel="stylesheet" href="/styles.css?v=role-split-20260617">
+  <link rel="stylesheet" href="/styles.css?v=careharbor-v2">
 </head>
 <body class="admin-page">
   <header class="topbar">
     <div class="brand">
       <div class="logo admin-logo">CH</div>
       <div>
-        <p class="eyebrow">COUNSELOR ADMIN</p>
-        <h1>CareHarbor 咨询后台</h1>
+        <p class="eyebrow">COUNSELOR ADMIN · OBSERVABILITY</p>
+        <h1>CareHarbor 咨询与治理后台</h1>
       </div>
     </div>
     <div class="status-row">
       <span id="serviceState" class="pill warn">连接中</span>
       <span id="modelState" class="pill warn">模型读取中</span>
+      <span id="frameworkState" class="pill">编排读取中</span>
       <div id="accountBadge" class="account">
         <strong id="activeAccount">管理员</strong>
         <span>管理员端</span>
@@ -28,17 +29,17 @@
   </header>
 
   <main class="admin-layout">
-    <section class="admin-grid" aria-label="后台指标">
+    <section class="admin-grid admin-grid-6" aria-label="后台指标">
       <div class="metric">
-        <span>报告数</span>
+        <span>心理报告</span>
         <strong id="metricReports">0</strong>
       </div>
-      <div class="metric">
-        <span>高风险</span>
+      <div class="metric metric-danger">
+        <span>高风险报告</span>
         <strong id="metricHigh">0</strong>
       </div>
       <div class="metric">
-        <span>个案数</span>
+        <span>风险个案</span>
         <strong id="metricCases">0</strong>
       </div>
       <div class="metric">
@@ -49,70 +50,210 @@
         <span>预警记录</span>
         <strong id="metricAlerts">0</strong>
       </div>
+      <div class="metric">
+        <span>Agent Traces / DLQ</span>
+        <strong id="metricTraces">0 / 0</strong>
+      </div>
     </section>
 
-    <section class="admin-columns">
-      <div class="admin-stack">
+    <nav class="admin-tabs" role="tablist" aria-label="管理员功能分区">
+      <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="cases">
+        <span>个案闭环与报告</span>
+        <em id="tabBadgeCases" class="tab-badge">0</em>
+      </button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="traces">
+        <span>Agent 协作与 Trace 回放</span>
+        <em id="tabBadgeTraces" class="tab-badge">0</em>
+      </button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="tools">
+        <span>工具治理与队列运维</span>
+        <em id="tabBadgeTools" class="tab-badge">0</em>
+      </button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="knowledge">
+        <span>RAG 知识库与检索状态</span>
+        <em id="tabBadgeKnowledge" class="tab-badge">0</em>
+      </button>
+    </nav>
+
+    <!-- Tab 1: Cases & Reports -->
+    <section id="tab-cases" class="tab-panel" role="tabpanel">
+      <section class="panel toolbar-panel">
+        <div class="section-head">
+          <div>
+            <p class="panel-label">RISK CASE WORKFLOW</p>
+            <h2>风险个案闭环工具栏</h2>
+          </div>
+          <div class="toolbar-actions">
+            <span id="excelDownloadState" class="hint">可随时导出风险台账 .xlsx</span>
+            <button id="downloadExcel" class="primary" type="button">下载 Excel 台账</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="admin-columns">
+        <div class="admin-stack">
+          <section class="panel">
+            <div class="section-head">
+              <div>
+                <p class="panel-label">CASES</p>
+                <h2>风险个案闭环</h2>
+              </div>
+              <span id="casesSummary" class="hint">加载中...</span>
+            </div>
+            <div id="cases" class="cases"></div>
+          </section>
+        </div>
+
+        <div class="admin-stack">
+          <section class="panel">
+            <div class="section-head">
+              <div>
+                <p class="panel-label">REPORTS</p>
+                <h2>心理风险与咨询报告</h2>
+              </div>
+              <span id="reportsSummary" class="hint">点击任意报告审阅会话</span>
+            </div>
+            <div id="reports" class="reports"></div>
+          </section>
+
+          <section class="panel">
+            <div class="section-head">
+              <div>
+                <p class="panel-label">SESSION ARCHIVE</p>
+                <h2>会话档案审阅（只读）</h2>
+              </div>
+              <span id="conversationState" class="hint">选择一条报告查看</span>
+            </div>
+            <div id="conversationDetail" class="conversation-detail">
+              <div class="empty small">
+                <strong>未选择报告</strong>
+                <p>点击上方任意报告后，这里只读展示历史消息。</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </section>
+
+    <!-- Tab 2: Agent Traces -->
+    <section id="tab-traces" class="tab-panel" role="tabpanel" hidden>
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <p class="panel-label">MULTI-AGENT ORCHESTRATION</p>
+            <h2>活跃编排框架、Agent 角色与标准 Skills</h2>
+          </div>
+          <span id="runtimeMeta" class="hint">读取编排状态中...</span>
+        </div>
+        <div id="agentCards" class="agent-cards"></div>
+        <div class="subhead">
+          <p class="panel-label">STANDARD SKILLS (7)</p>
+        </div>
+        <div id="skillsGrid" class="skills-grid"></div>
+      </section>
+
+      <section class="admin-columns trace-columns">
         <section class="panel">
           <div class="section-head">
             <div>
-              <p class="panel-label">CASES</p>
-              <h2>风险个案闭环</h2>
+              <p class="panel-label">TRACE STREAM</p>
+              <h2>Agent 运行 Trace 列表</h2>
             </div>
+            <span id="tracesSummary" class="hint">0 条记录</span>
           </div>
-          <div id="cases" class="cases"></div>
+          <div id="traceList" class="trace-list"></div>
         </section>
 
         <section class="panel">
           <div class="section-head">
             <div>
-              <p class="panel-label">KNOWLEDGE BASE</p>
-              <h2>RAG 知识库维护</h2>
+              <p class="panel-label">TRACE INSPECTOR</p>
+              <h2>全链路回放详情</h2>
             </div>
-            <span id="knowledgeState" class="hint">等待读取</span>
+            <span id="traceDetailMeta" class="hint">选择左侧 Trace 查看详情</span>
           </div>
-          <form id="knowledgeUploadForm" class="upload-row">
-            <input id="knowledgeFile" type="file" accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain">
-            <button class="primary" type="submit">上传入库</button>
-          </form>
-          <div class="admin-actions">
-            <button id="rebuildVector" class="ghost" type="button">重建向量索引</button>
-            <button id="backupVector" class="ghost" type="button">备份向量索引</button>
-          </div>
-          <p id="knowledgeUploadState" class="hint">支持 PDF、Markdown、txt 文件</p>
-        </section>
-      </div>
-
-      <div class="admin-stack">
-        <section class="panel">
-          <div class="section-head">
-            <div>
-              <p class="panel-label">REPORTS</p>
-              <h2>心理风险与咨询报告</h2>
-            </div>
-          </div>
-          <div id="reports" class="reports"></div>
-        </section>
-
-        <section class="panel">
-          <div class="section-head">
-            <div>
-              <p class="panel-label">SESSION ARCHIVE</p>
-              <h2>会话档案审阅</h2>
-            </div>
-            <span id="conversationState" class="hint">选择一条报告查看</span>
-          </div>
-          <div id="conversationDetail" class="conversation-detail">
+          <div id="traceDetail" class="trace-detail">
             <div class="empty small">
-              <strong>未选择报告</strong>
-              <p>点击上方任意报告后，这里只读展示历史消息。</p>
+              <strong>未选择 Trace</strong>
+              <p>点击左侧任意运行记录，可查看 PII 脱敏对比、黑板事件时间线、RAG 证据与心理评估 JSON。</p>
             </div>
           </div>
         </section>
-      </div>
+      </section>
+    </section>
+
+    <!-- Tab 3: Tool Outbox & Audit -->
+    <section id="tab-tools" class="tab-panel" role="tabpanel" hidden>
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <p class="panel-label">DEAD LETTER QUEUE</p>
+            <h2>死信队列与人工重试（Dead Letters）</h2>
+          </div>
+          <span id="dlqActionState" class="hint">失败达上限的任务会落入死信表，可一键重试入队</span>
+        </div>
+        <div id="deadLetters" class="ops-list"></div>
+      </section>
+
+      <section class="admin-columns">
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <p class="panel-label">OUTBOX JOBS</p>
+              <h2>工具任务队列（Tool Jobs）</h2>
+            </div>
+            <span id="jobsSummary" class="hint">0 个任务</span>
+          </div>
+          <div id="toolJobs" class="ops-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <p class="panel-label">GOVERNANCE AUDITS</p>
+              <h2>工具策略审计（Tool Audits）</h2>
+            </div>
+            <span id="auditsSummary" class="hint">0 条审计</span>
+          </div>
+          <div id="toolAudits" class="ops-list"></div>
+        </section>
+      </section>
+    </section>
+
+    <!-- Tab 4: Knowledge Base -->
+    <section id="tab-knowledge" class="tab-panel" role="tabpanel" hidden>
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <p class="panel-label">RETRIEVAL TELEMETRY</p>
+            <h2>RAG 检索链路与向量索引状态</h2>
+          </div>
+          <span id="knowledgeState" class="hint">等待读取</span>
+        </div>
+        <div id="knowledgeStatusGrid" class="kv-grid"></div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <p class="panel-label">KNOWLEDGE MAINTENANCE</p>
+            <h2>文档入库与向量快照运维</h2>
+          </div>
+          <span class="hint">内置文档受写保护，上传文件支持 PDF / Markdown / TXT</span>
+        </div>
+        <form id="knowledgeUploadForm" class="upload-row">
+          <input id="knowledgeFile" type="file" accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain">
+          <button class="primary" type="submit">上传入库</button>
+        </form>
+        <div class="admin-actions">
+          <button id="rebuildVector" class="ghost" type="button">重建向量索引</button>
+          <button id="backupVector" class="ghost" type="button">备份向量索引</button>
+        </div>
+        <p id="knowledgeUploadState" class="hint">支持 PDF、Markdown、txt 文件（≤ 5 MiB）</p>
+      </section>
     </section>
   </main>
 
-  <script src="/admin.js?v=role-split-20260617"></script>
+  <script src="/admin.js?v=careharbor-v2"></script>
 </body>
 </html>

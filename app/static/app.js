@@ -6,7 +6,10 @@ const els = {
   loginForm: document.querySelector("#loginForm"),
   username: document.querySelector("#username"),
   password: document.querySelector("#password"),
-  loginState: document.querySelector("#loginState")
+  loginState: document.querySelector("#loginState"),
+  demoQuickLogin: document.querySelector("#demoQuickLogin"),
+  demoStudentBtn: document.querySelector("#demoStudentBtn"),
+  demoAdminBtn: document.querySelector("#demoAdminBtn")
 };
 
 function authHeader(token) {
@@ -81,10 +84,7 @@ async function resumeExistingLogin() {
   }
 }
 
-async function login(event) {
-  event.preventDefault();
-  const username = els.username.value.trim();
-  const password = els.password.value;
+async function submitLogin(username, password) {
   els.loginState.textContent = "正在登录...";
   try {
     const response = await fetch("/api/auth/login", {
@@ -106,6 +106,39 @@ async function login(event) {
   }
 }
 
+async function login(event) {
+  event.preventDefault();
+  await submitLogin(els.username.value.trim(), els.password.value);
+}
+
+async function loadDemoInfo() {
+  if (!els.demoQuickLogin) return;
+  try {
+    const response = await fetch("/api/demo/info");
+    if (!response.ok) return;
+    const info = await response.json();
+    if (info?.enabled !== true || !info.accounts) return;
+    els.demoQuickLogin.hidden = false;
+    if (els.demoStudentBtn && info.accounts.student) {
+      els.demoStudentBtn.addEventListener("click", () => {
+        els.username.value = info.accounts.student.username;
+        els.password.value = info.accounts.student.password;
+        submitLogin(info.accounts.student.username, info.accounts.student.password);
+      });
+    }
+    if (els.demoAdminBtn && info.accounts.admin) {
+      els.demoAdminBtn.addEventListener("click", () => {
+        els.username.value = info.accounts.admin.username;
+        els.password.value = info.accounts.admin.password;
+        submitLogin(info.accounts.admin.username, info.accounts.admin.password);
+      });
+    }
+  } catch {
+    // Keep demo quick login hidden on network failure.
+  }
+}
+
 els.loginForm.addEventListener("submit", login);
 checkHealth();
 resumeExistingLogin();
+loadDemoInfo();

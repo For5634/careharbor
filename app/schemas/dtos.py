@@ -99,6 +99,14 @@ class CaseNoteResponse(BaseModel):
     createdAt: datetime
 
 
+class CaseAckRequest(BaseModel):
+    note: str = Field(default="", max_length=2000)
+
+
+class CaseNoteCreateRequest(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)
+
+
 class ToolJobResponse(BaseModel):
     id: int
     reportId: int
