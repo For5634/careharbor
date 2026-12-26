@@ -242,57 +242,19 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_tool_audit_records_tool_name", table_name="tool_audit_records")
-    op.drop_index("ix_tool_audit_records_status", table_name="tool_audit_records")
-    op.drop_index("ix_tool_audit_records_report_id", table_name="tool_audit_records")
-    op.drop_index("ix_tool_audit_records_job_id", table_name="tool_audit_records")
+    # Drop tables directly in reverse FK dependency order so MySQL 8 InnoDB
+    # does not reject explicit DROP INDEX on foreign-key-backing indexes (Error 1553).
     op.drop_table("tool_audit_records")
-
-    op.drop_index("ix_agent_run_traces_user_id", table_name="agent_run_traces")
-    op.drop_index("ix_agent_run_traces_session_id", table_name="agent_run_traces")
-    op.drop_index("ix_agent_run_traces_risk_level", table_name="agent_run_traces")
-    op.drop_index("ix_agent_run_traces_report_id", table_name="agent_run_traces")
-    op.drop_index("ix_agent_run_traces_intent", table_name="agent_run_traces")
     op.drop_table("agent_run_traces")
-
-    op.drop_index("ix_dead_letter_records_report_id", table_name="dead_letter_records")
-    op.drop_index("ix_dead_letter_records_kind", table_name="dead_letter_records")
-    op.drop_index("ix_dead_letter_records_job_id", table_name="dead_letter_records")
     op.drop_table("dead_letter_records")
-
-    op.drop_index("ix_tool_jobs_status", table_name="tool_jobs")
-    op.drop_index("ix_tool_jobs_run_after", table_name="tool_jobs")
-    op.drop_index("ix_tool_jobs_report_id", table_name="tool_jobs")
-    op.drop_index("ix_tool_jobs_kind", table_name="tool_jobs")
-    op.drop_index("ix_tool_jobs_depends_on_job_id", table_name="tool_jobs")
     op.drop_table("tool_jobs")
-
-    op.drop_index("ix_excel_records_report_id", table_name="excel_records")
     op.drop_table("excel_records")
-
-    op.drop_index("ix_alert_records_report_id", table_name="alert_records")
     op.drop_table("alert_records")
-
-    op.drop_index("ix_case_notes_case_id", table_name="case_notes")
     op.drop_table("case_notes")
-
-    op.drop_index("ix_risk_cases_status", table_name="risk_cases")
-    op.drop_index("ix_risk_cases_risk_level", table_name="risk_cases")
-    op.drop_index("ix_risk_cases_report_id", table_name="risk_cases")
     op.drop_table("risk_cases")
-
     op.drop_table("psychological_reports")
-
-    op.drop_index("ix_knowledge_chunks_source", table_name="knowledge_chunks")
     op.drop_table("knowledge_chunks")
-
     op.drop_table("chat_messages")
-
-    op.drop_index("ix_chat_turns_session_id", table_name="chat_turns")
     op.drop_table("chat_turns")
-
-    op.drop_index("ix_chat_sessions_public_id", table_name="chat_sessions")
     op.drop_table("chat_sessions")
-
-    op.drop_index("ix_user_accounts_username", table_name="user_accounts")
     op.drop_table("user_accounts")

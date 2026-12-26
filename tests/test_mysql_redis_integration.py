@@ -194,18 +194,39 @@ class MySqlRedisIntegrationTests(unittest.TestCase):
                 self.assertEqual(len(set(case_ids)), 1)
                 case_id = case_ids[0]
 
-                # Acknowledge, then concurrently send_case_alert -> ACKNOWLEDGED must never regress and only 1 AlertRecord written
+                # Acknowledge, then concurrently send_case_alert in SMTP mode across 4 MySQL sessions:
+                # under InnoDB REPEATABLE READ, SMTP must be sent exactly once and ACKNOWLEDGED must never regress.
                 with factory() as s:
                     ToolOrchestrationService(s, settings).acknowledge_case(case_id, "admin", "已电话联系辅导员")
+
+                smtp_settings = Settings(
+                    _env_file=None,
+                    database_url=MYSQL_URL,
+                    excel_path=str(Path(tmpdir) / "it-ledger.xlsx"),
+                    alert_email_delivery_mode="smtp",
+                    smtp_host="smtp.example.com",
+                    smtp_use_tls=True,
+                    alert_email_from="alerts@example.com",
+                    alert_email_to="duty@example.com",
+                    tool_queue_enabled=True,
+                )
+                send_calls = {"count": 0}
+
+                def _fake_smtp_send(self_svc, rep, risk_case):
+                    send_calls["count"] += 1
 
                 def _send_alert(_):
                     with factory() as s:
                         case = s.get(RiskCase, case_id)
-                        return ToolOrchestrationService(s, settings).send_case_alert(case).id
+                        return ToolOrchestrationService(s, smtp_settings).send_case_alert(case).id
 
-                with ThreadPoolExecutor(max_workers=4) as pool:
-                    alert_ids = list(pool.map(_send_alert, range(4)))
+                from unittest.mock import patch
 
+                with patch.object(ToolOrchestrationService, "_send_alert_email", _fake_smtp_send):
+                    with ThreadPoolExecutor(max_workers=4) as pool:
+                        alert_ids = list(pool.map(_send_alert, range(4)))
+
+                self.assertEqual(send_calls["count"], 1)
                 self.assertEqual(len(set(alert_ids)), 1)
                 with factory() as s:
                     refreshed = s.get(RiskCase, case_id)

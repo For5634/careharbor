@@ -38,9 +38,11 @@ class ToolOrchestrationService:
         self.settings = settings
 
     def write_excel(self, report: PsychologicalReport) -> ExcelRecord:
+        self.db.query(PsychologicalReport).filter(PsychologicalReport.id == report.id).with_for_update().first()
         existing = (
             self.db.query(ExcelRecord)
             .filter(ExcelRecord.report_id == report.id, ExcelRecord.status == ToolStatus.SUCCESS.value)
+            .with_for_update()
             .first()
         )
         if existing is not None:
@@ -154,11 +156,13 @@ class ToolOrchestrationService:
         return record
 
     def notify(self, report: PsychologicalReport, case: RiskCase | None = None) -> AlertRecord:
-        # Serialize alert evaluation per report row so concurrent workers/retries cannot double-send SMTP.
+        # Serialize alert evaluation per report row and use a locking current read on AlertRecord
+        # so concurrent MySQL REPEATABLE READ sessions never see a stale snapshot and double-send SMTP.
         self.db.query(PsychologicalReport).filter(PsychologicalReport.id == report.id).with_for_update().first()
         existing = (
             self.db.query(AlertRecord)
             .filter(AlertRecord.report_id == report.id, AlertRecord.status == ToolStatus.SUCCESS.value, ~AlertRecord.message.contains("deliveryMode=log"))
+            .with_for_update()
             .first()
         )
         if existing is not None:
