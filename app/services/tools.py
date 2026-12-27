@@ -128,7 +128,7 @@ class ToolOrchestrationService:
             .first()
         )
         if case is None:
-            raise RuntimeError(f"case {case_id} not found")
+            raise LookupError(f"case {case_id} not found")
         now = utcnow()
         actor_name = actor.strip() or "unknown"
         case.status = RiskCaseStatus.ACKNOWLEDGED.value
@@ -148,7 +148,7 @@ class ToolOrchestrationService:
             .first()
         )
         if case is None:
-            raise RuntimeError(f"case {case_id} not found")
+            raise LookupError(f"case {case_id} not found")
         case.updated_at = utcnow()
         self.db.add(case)
         record = self._add_case_note(case.id, actor.strip() or "unknown", note.strip())

@@ -137,21 +137,26 @@ docker compose up -d --build
 
 ---
 
-## 核心功能模块与管理员端可观测面板
+## 核心功能界面预览与管理员端可观测面板
 
-管理员登录 `/admin.html` 后，可通过 **4 个可切换标签页** 完成全链路观测与风险个案真闭环：
+| 学生端心理陪伴（SSE 流式 + 历史会话恢复 + 零标签泄露） | 管理员端：风险个案闭环与报告（确认接手 · 跟进记录 · Excel 下载） |
+| :---: | :---: |
+| ![学生端心理陪伴界面](docs/assets/student-portal.png) | ![管理员端风险个案闭环界面](docs/assets/admin-cases.png) |
 
-1. **个案闭环与报告（Cases & Reports）**
-   - 风险个案一键 **「确认接手」**（`POST /api/admin/cases/{id}/ack`）、历史跟进记录查询/刷新（`GET /api/admin/cases/{id}/notes`）、新增辅导员跟进记录（`POST /api/admin/cases/{id}/notes`）；
-   - 工具栏带 Bearer 鉴权安全导出 Excel 风险台账（`GET /api/admin/excel/download`）；
-   - 点击任意心理报告只读审阅完整会话档案（`GET /api/admin/conversations/{session_id}`）。
-2. **Agent 协作与 Trace 回放（Agent Traces）**
-   - 顶部展示活跃编排框架、5 个 Agent 角色卡片与 7 个标准 `SKILL.md` 清单；
-   - 点击任意 Trace 展开详情：**PII 脱敏前后对比**、**Agent 步进/黑板事件时间线（含 `durationMs`、`PARALLEL`、`SAFETY_OVERRIDE` 高亮）**、**RAG 召回证据列表**、**心理评估 JSON**。
-3. **工具治理与队列运维（Tool Outbox & Audit）**
-   - 实时查看 Outbox 任务队列依赖链与重试进度、策略审计日志（`AUTHORIZED` / `BLOCKED` / `REQUEUED`）以及死信队列一键 **「重试入队」**（`POST /api/admin/dead-letters/{dlq_id}/retry`）。
-4. **RAG 知识库与检索状态（Knowledge Base）**
-   - 结构化状态卡片展示检索链路、DB/向量分块数、Embedding Provider/Model/Endpoint、健康状态与融合参数，支持 PDF/Markdown/TXT 上传入库、重建向量索引与快照备份。
+| 管理员端：Agent 黑板时间线、SAFETY_OVERRIDE 与 PII 脱敏前后对比回放 |
+| :---: |
+| ![管理员端 Agent Trace 回放界面](docs/assets/admin-traces.png) |
+
+### 关键能力与运维接口
+
+- **学生端（`/student.html`）**：支持 SSE 流式输出、主动停止生成（`AbortController`）、中文 IME 兼容的 `Enter` 发送 / `Shift+Enter` 换行、历史会话列表与刷新自动恢复（`GET /api/sessions/me`、`GET /api/sessions/me/{session_id}`，严格按 `user_id` 隔离且零风险标签泄露）。
+- **认证与账号治理**：短时 HMAC-SHA256 Bearer 令牌 + `scrypt` 慢哈希 + 可信反代感知限流（`TRUSTED_PROXY_IPS`）、主动登出服务端吊销（`POST /api/auth/logout`，Redis + 本地 TTL 双层吊销表）、在线改密（`POST /api/auth/change-password`，自动废止旧令牌）以及管理员账号管理（`GET/POST /api/admin/users`）。
+- **可观测与就绪探针**：纯 ASGI `X-Request-ID` 全链路透传、真实数据库/队列就绪探针（`GET /actuator/health`，DB 异常返回 `503 DOWN`）以及管理员可抓取的 Prometheus / JSON 指标端点（`GET /api/admin/metrics`）。
+- **管理员 4 标签页后台（`/admin.html`）**：
+  1. **个案闭环与报告（Cases & Reports）**：一键 **「确认接手」**（`POST /api/admin/cases/{id}/ack`）、跟进记录（`GET/POST /notes`）、加锁原子导出 Excel 台账（`GET /api/admin/excel/download`）与只读会话档案审阅。
+  2. **Agent 协作与 Trace 回放（Agent Traces）**：活跃框架、Agent 角色与 7 个 `SKILL.md` 健康度、**PII 脱敏前后对比**、**黑板事件时间线（含 `durationMs`、`PARALLEL`、`SAFETY_OVERRIDE`）**、RAG 证据与心理评估 JSON。
+  3. **工具治理与队列运维（Tool Outbox & Audit）**：Outbox 队列依赖链与重试进度、策略审计日志与死信一键 **「重试入队」**。
+  4. **RAG 知识库与检索状态（Knowledge Base）**：检索链路遥测卡片、PDF/Markdown/TXT 入库、重建向量索引与快照备份。
 
 ---
 
@@ -162,6 +167,7 @@ docker compose up -d --build
 | 变量名 | 默认值 | 说明 |
 | --- | --- | --- |
 | `APP_ENVIRONMENT` | `development` | 运行环境；设为 `production` 时强制拒绝弱口令、禁用 Basic Auth、强制 SMTP TLS/SSL、隐藏 Swagger 文档并关闭 `/api/demo/info` |
+| `TRUSTED_PROXY_IPS` | 空 | 可信反向代理 IP/CIDR 列表（逗号分隔）；配置后仅对可信反代来源解析 `X-Forwarded-For` / `X-Real-IP`，防登录限流误伤全站与 IP 伪造 |
 | `DEMO_QUICK_LOGIN` | `false` | 是否开启登录页一键体验按钮（生产环境强制禁用） |
 | `AGENT_FRAMEWORK` | `event_driven_multi_agent` | 编排运行时：`event_driven_multi_agent` / `langgraph` / `custom` |
 | `AGENT_PARALLEL_CLAIMS_ENABLED` | `true` | 是否开启同轮独立非 DB Agent 并行扇出（`UnderstandingAgent` + `SafetyAgent`） |
@@ -170,7 +176,7 @@ docker compose up -d --build
 | `AI_MAX_RETRIES` | `2` | OpenAI / Ollama 针对 `429/5xx` 与网络超时的指数退避最大重试次数 |
 | `DATABASE_URL` | `mysql+pymysql://...` | 关系数据库地址（支持 MySQL 8 与 SQLite WAL，生产建议使用 Alembic 迁移） |
 | `MYSQL_PASSWORD` / `REDIS_PASSWORD` | `careharbor` / 空 | Docker Compose 数据库与 Redis 密码参数（宿主机端口仅绑定 `127.0.0.1`） |
-| `REDIS_URL` | `redis://127.0.0.1:6379/0` | 短期记忆与 Agent 私有记忆存储（进程级连接池 + 失败熔断，不可达时自动回退关系库） |
+| `REDIS_URL` | `redis://127.0.0.1:6379/0` | 短期记忆、Agent 私有记忆与登出 Token 吊销存储（进程级连接池 + 失败熔断，不可达时自动回退） |
 | `KNOWLEDGE_VECTOR_ENABLED` | `true` | 是否启用 Chroma 稠密向量检索；关闭或不可用时自动降级 BM25 + 主题重排 |
 | `KNOWLEDGE_VECTOR_REQUIRED` | `false` | 生产严格模式下设为 `true` 禁止静默降级（接口映射 `503`） |
 | `KNOWLEDGE_CONFIDENCE_ENABLED` | `false` | 是否开启基于校准文件的概率拒答门禁（需匹配当前语料与 Embedding 指纹） |

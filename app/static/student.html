@@ -37,6 +37,13 @@
       </section>
 
       <section class="panel">
+        <p class="panel-label">RECENT SESSIONS</p>
+        <div id="sessionList" class="session-list">
+          <p class="hint">暂无历史会话</p>
+        </div>
+      </section>
+
+      <section class="panel">
         <p class="panel-label">CARE LOOP</p>
         <ol class="loop-list">
           <li>理解当前表达</li>
@@ -63,7 +70,7 @@
         </div>
       </div>
       <form id="chatForm" class="composer">
-        <textarea id="messageInput" placeholder="写下你现在想说的话..." rows="3"></textarea>
+        <textarea id="messageInput" placeholder="写下你现在想说的话...（Enter 发送，Shift+Enter 换行）" rows="3"></textarea>
         <div class="composer-actions">
           <button id="newSession" class="ghost" type="button">新会话</button>
           <button id="stopButton" class="ghost" type="button" hidden>停止生成</button>

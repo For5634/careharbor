@@ -174,9 +174,9 @@ class PlaywrightBrowserE2ETests(unittest.TestCase):
             page.wait_for_url("**/student.html*", timeout=10_000)
             page.locator("#activeAccount").wait_for(state="visible", timeout=5_000)
 
-            # 3. Consult turn via quick-signal button + submit
+            # 3. Consult turn via quick-signal button + Enter-to-send keyboard shortcut
             page.click('button.signal[data-quick*="压力很大"]')
-            page.click("#sendButton")
+            page.locator("#messageInput").press("Enter")
             page.wait_for_function(
                 "() => !document.querySelector('#sendButton').disabled && "
                 "document.querySelectorAll('#messages .message.assistant').length >= 1 && "
@@ -198,6 +198,15 @@ class PlaywrightBrowserE2ETests(unittest.TestCase):
             for forbidden in ("riskLevel", "emotionScore", "HIGH_RISK", "风险等级", "SAFETY_OVERRIDE"):
                 self.assertNotIn(forbidden, student_text, f"Internal marker leaked to student UI: {forbidden}")
 
+            # 4b. Page reload automatically restores active student session history from /api/sessions/me
+            page.wait_for_selector("#sessionList .session-item", timeout=8_000)
+            page.reload(wait_until="networkidle")
+            page.wait_for_function(
+                "() => document.querySelectorAll('#messages .message.assistant').length >= 2 && "
+                "document.querySelectorAll('#sessionList .session-item').length >= 1",
+                timeout=10_000,
+            )
+
             # 5. Stop Generation button cleanly aborts an in-flight stream via browser AbortController
             held_routes = []
             page.route("**/api/chat/stream", lambda route: held_routes.append(route))
@@ -218,9 +227,18 @@ class PlaywrightBrowserE2ETests(unittest.TestCase):
             page.goto(f"{self._base_url}/admin.html", wait_until="domcontentloaded")
             page.wait_for_url("**/student.html*", timeout=8_000)
 
-            # 7. Sign out student via #switchAccount, then sign in as Admin via demo quick button
+            # 7. Sign out student via #switchAccount -> verify Bearer token is revoked server-side, then sign in as Admin
+            old_student_token = page.evaluate("() => JSON.parse(sessionStorage.getItem('careharbor.auth') || '{}').token || ''")
+            self.assertTrue(old_student_token)
             page.click("#switchAccount")
             page.locator("#demoAdminBtn").wait_for(state="visible", timeout=8_000)
+            revoked_check = httpx.get(
+                f"{self._base_url}/api/profile",
+                headers={"Authorization": f"Bearer {old_student_token}"},
+                timeout=5.0,
+                trust_env=False,
+            )
+            self.assertEqual(revoked_check.status_code, 401)
             page.click("#demoAdminBtn")
             page.wait_for_url("**/admin.html*", timeout=10_000)
 

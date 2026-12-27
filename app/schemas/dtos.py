@@ -25,6 +25,26 @@ class AuthLoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class PasswordChangeRequest(BaseModel):
+    currentPassword: str = Field(min_length=1, max_length=1024)
+    newPassword: str = Field(min_length=8, max_length=1024)
+
+
+class UserCreateRequest(BaseModel):
+    username: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9._-]+$")
+    displayName: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=8, max_length=1024)
+    role: str = Field(default="student", pattern=r"^(student|admin)$")
+
+
+class UserAccountResponse(BaseModel):
+    id: int
+    username: str
+    displayName: str
+    roles: list[str]
+    createdAt: UtcDatetime
+
+
 class ChatStreamEvent(BaseModel):
     sessionId: Optional[str] = None
     content: Optional[str] = None
@@ -45,6 +65,14 @@ class KnowledgeIngestResponse(BaseModel):
 class StudentReportResponse(BaseModel):
     sessionId: str
     createdAt: UtcDatetime
+
+
+class StudentSessionSummaryResponse(BaseModel):
+    sessionId: str
+    title: str
+    messageCount: int
+    createdAt: UtcDatetime
+    updatedAt: UtcDatetime
 
 
 class ReportResponse(BaseModel):

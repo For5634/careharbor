@@ -2,6 +2,7 @@ import base64
 from collections import deque
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import re
@@ -96,11 +97,147 @@ def reset_auth_rate_limiter() -> None:
     _AUTH_RATE_LIMITER.reset()
 
 
-def client_ip_from_request(request: Request | None) -> str:
+class TokenRevocationStore:
+    """Revoked Bearer token store with Redis TTL backing and bounded in-memory fallback."""
+
+    _KEY_PREFIX = "careharbor:revoked-token:"
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._revoked: dict[str, float] = {}
+
+    def _prune(self, now: float) -> None:
+        expired = [jti for jti, exp in self._revoked.items() if exp <= now]
+        for jti in expired:
+            self._revoked.pop(jti, None)
+        if len(self._revoked) > 8192:
+            oldest = sorted(self._revoked.items(), key=lambda item: item[1])[:2048]
+            for jti, _ in oldest:
+                self._revoked.pop(jti, None)
+
+    def _redis_client(self, settings: Settings | None):
+        if settings is None or not getattr(settings, "redis_url", "").strip():
+            return None
+        try:
+            from app.services.memory import RedisShortTermMemoryStore
+
+            return RedisShortTermMemoryStore(settings).client
+        except Exception:
+            return None
+
+    def revoke(self, jti: str, expires_at: float, settings: Settings | None = None) -> None:
+        if not jti:
+            return
+        now = time.time()
+        ttl = int(max(1.0, expires_at - now))
+        with self._lock:
+            self._prune(now)
+            self._revoked[jti] = max(expires_at, now + 1.0)
+        client = self._redis_client(settings)
+        if client is not None:
+            try:
+                client.setex(f"{self._KEY_PREFIX}{jti}", ttl, "1")
+            except Exception:
+                logger.debug("Redis token revocation write failed; in-memory revocation remains active", exc_info=True)
+
+    def is_revoked(self, jti: str, settings: Settings | None = None) -> bool:
+        if not jti:
+            return False
+        now = time.time()
+        with self._lock:
+            exp = self._revoked.get(jti)
+            if exp is not None:
+                if exp > now:
+                    return True
+                self._revoked.pop(jti, None)
+        client = self._redis_client(settings)
+        if client is not None:
+            try:
+                if client.exists(f"{self._KEY_PREFIX}{jti}"):
+                    with self._lock:
+                        self._revoked[jti] = now + 60.0
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def reset(self) -> None:
+        with self._lock:
+            self._revoked.clear()
+
+
+_TOKEN_REVOCATIONS = TokenRevocationStore()
+
+
+def reset_token_revocations() -> None:
+    _TOKEN_REVOCATIONS.reset()
+
+
+def _parse_trusted_networks(raw: str) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for entry in (raw or "").split(","):
+        token = entry.strip()
+        if not token:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(token, strict=False))
+        except ValueError:
+            logger.warning("Ignoring invalid TRUSTED_PROXY_IPS entry: %s", token)
+    return networks
+
+
+def _ip_in_networks(ip_text: str, networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network]) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip_text.strip())
+    except ValueError:
+        return False
+    return any(addr in net for net in networks)
+
+
+def _valid_ip(candidate: str) -> str:
+    text = (candidate or "").strip()
+    if not text:
+        return ""
+    try:
+        return str(ipaddress.ip_address(text))
+    except ValueError:
+        return ""
+
+
+def client_ip_from_request(request: Request | None, settings: Settings | None = None) -> str:
     if request is None:
         return ""
     client = getattr(request, "client", None)
-    return str(getattr(client, "host", "") or "")
+    peer_ip = str(getattr(client, "host", "") or "").strip()
+    cfg = settings or get_settings()
+    trusted_raw = getattr(cfg, "trusted_proxy_ips", "") or ""
+    if not trusted_raw.strip() or not peer_ip:
+        return peer_ip
+    trusted_networks = _parse_trusted_networks(trusted_raw)
+    if not trusted_networks or not _ip_in_networks(peer_ip, trusted_networks):
+        return peer_ip
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        hops = [_valid_ip(part) for part in xff.split(",")]
+        hops = [hop for hop in hops if hop]
+        for hop in reversed(hops):
+            if not _ip_in_networks(hop, trusted_networks):
+                return hop
+        if hops:
+            return hops[0]
+    real_ip = _valid_ip(request.headers.get("x-real-ip", ""))
+    return real_ip or peer_ip
+
+
+def validate_new_password(password: str, settings: Settings | None = None) -> None:
+    cfg = settings or get_settings()
+    if not password or len(password) > 1024:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "密码长度不合法")
+    min_len = 12 if cfg.is_production else 8
+    if len(password) < min_len:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"密码长度至少需要 {min_len} 位")
+    if cfg.is_production and password in {"admin123", "student123"}:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "生产环境禁止使用默认弱口令")
 
 
 def hash_password(password: str) -> str:
@@ -246,23 +383,45 @@ def create_access_token(user: UserAccount, settings: Settings | None = None) -> 
     return f"{encoded}.{_encode(signature)}"
 
 
+def _decode_verified_token(token: str, settings: Settings) -> dict:
+    encoded, supplied_signature = token.split(".", 1)
+    expected_signature = hmac.new(
+        settings.auth_token_secret.encode("utf-8"),
+        encoded.encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    if not hmac.compare_digest(_encode(expected_signature), supplied_signature):
+        raise ValueError("bad signature")
+    payload = json.loads(_decode(encoded).decode("utf-8"))
+    if not isinstance(payload, dict) or int(payload.get("exp", 0)) <= int(time.time()):
+        raise ValueError("expired token")
+    return payload
+
+
+def revoke_access_token(token: str, settings: Settings | None = None) -> bool:
+    cfg = settings or get_settings()
+    try:
+        payload = _decode_verified_token(token, cfg)
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+        return False
+    jti = str(payload.get("nonce") or "").strip()
+    exp = float(payload.get("exp") or 0)
+    if not jti:
+        return False
+    _TOKEN_REVOCATIONS.revoke(jti, exp, cfg)
+    return True
+
+
 def _user_from_access_token(token: str, db: Session, settings: Settings) -> UserAccount:
     try:
-        encoded, supplied_signature = token.split(".", 1)
-        expected_signature = hmac.new(
-            settings.auth_token_secret.encode("utf-8"),
-            encoded.encode("ascii"),
-            hashlib.sha256,
-        ).digest()
-        if not hmac.compare_digest(_encode(expected_signature), supplied_signature):
-            raise ValueError("bad signature")
-        payload = json.loads(_decode(encoded).decode("utf-8"))
-        if not isinstance(payload, dict) or int(payload.get("exp", 0)) <= int(time.time()):
-            raise ValueError("expired token")
+        payload = _decode_verified_token(token, settings)
         user_id = int(payload["sub"])
         username = str(payload["username"])
+        jti = str(payload.get("nonce") or "").strip()
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired access token") from exc
+    if jti and _TOKEN_REVOCATIONS.is_revoked(jti, settings):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Access token has been revoked")
     user = db.get(UserAccount, user_id)
     if (user is None or user.username != username
             or not hmac.compare_digest(_credential_version(user, settings), str(payload.get("cv", "")))):

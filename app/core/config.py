@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     auth_token_secret: str = "development-only-secret-change-me"
     auth_token_ttl_seconds: int = 1800
     auth_allow_basic: bool = True
+    trusted_proxy_ips: str = ""
     agent_framework: str = "event_driven_multi_agent"
     agent_max_rounds: int = 8
     agent_max_claims_per_round: int = 4

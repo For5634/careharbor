@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import json
 from pathlib import Path
+import time
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -9,6 +10,7 @@ from app.api.routes import router
 from app.core.bootstrap import create_schema, seed_data
 from app.core.config import get_settings
 from app.core.database import SessionLocal
+from app.core.observability import METRICS, request_id_var, sanitize_request_id
 from app.services.ai import close_async_http_clients, close_sync_http_client
 from app.services.memory import close_redis_memory_clients
 from app.services.tool_queue import get_tool_queue_worker
@@ -16,6 +18,44 @@ from app.services.tool_queue import get_tool_queue_worker
 
 class _PayloadTooLarge(Exception):
     pass
+
+
+class RequestIdAndMetricsMiddleware:
+    """Pure ASGI middleware propagating X-Request-ID and recording HTTP request metrics."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        headers_map = {k.lower(): v for k, v in scope.get("headers", ())}
+        raw_id = headers_map.get(b"x-request-id")
+        req_id = sanitize_request_id(raw_id.decode("latin-1", errors="ignore") if raw_id else None)
+        token = request_id_var.set(req_id)
+        started = time.perf_counter()
+        status_code = 500
+        method = scope.get("method", "GET")
+        path = scope.get("path", "/")
+
+        async def send_with_request_id(message):
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = int(message.get("status", 200))
+                headers = list(message.get("headers", []))
+                existing = {k.lower() for k, _ in headers}
+                if b"x-request-id" not in existing:
+                    headers.append((b"x-request-id", req_id.encode("ascii")))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_request_id)
+        finally:
+            duration_ms = (time.perf_counter() - started) * 1000.0
+            METRICS.observe_http(method, path, status_code, duration_ms)
+            request_id_var.reset(token)
 
 
 class KnowledgeBodyLimit:
@@ -168,6 +208,7 @@ def create_app() -> FastAPI:
 
     app.add_middleware(KnowledgeBodyLimit)
     app.add_middleware(SecurityAndCacheHeadersMiddleware)
+    app.add_middleware(RequestIdAndMetricsMiddleware)
     app.include_router(router)
     static_dir = Path(__file__).resolve().parent / "static"
     app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")

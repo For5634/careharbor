@@ -1,35 +1,56 @@
 from typing import Annotated
 from pathlib import Path
 from filelock import FileLock
+from sqlalchemy import func, text
+from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.agents.factory import agent_framework_status
 from app.agents.runtime import AgentRuntimeService
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.enums import ToolJobStatus
+from app.core.observability import METRICS
 from app.core.security import (
     authenticate_credentials,
     client_ip_from_request,
     create_access_token,
     current_user,
+    hash_password,
     require_admin,
+    revoke_access_token,
+    validate_new_password,
+    verify_password,
 )
-from app.models.entities import RiskCase, UserAccount
+from app.models.entities import (
+    ChatMessage,
+    ChatSession,
+    DeadLetterRecord,
+    RiskCase,
+    ToolJob,
+    UserAccount,
+)
 from app.schemas.dtos import (
     AuthLoginRequest,
     CaseAckRequest,
     CaseNoteCreateRequest,
     CaseNoteResponse,
     ChatRequest,
+    ConversationMessageResponse,
+    ConversationResponse,
     KnowledgeIngestRequest,
     KnowledgeIngestResponse,
+    PasswordChangeRequest,
     RiskCaseResponse,
     StudentReportResponse,
+    StudentSessionSummaryResponse,
     ToolJobResponse,
+    UserAccountResponse,
+    UserCreateRequest,
     authority,
 )
 from app.services.chat import ChatService, managed_chat_stream
@@ -45,8 +66,30 @@ router = APIRouter()
 
 
 @router.get("/actuator/health")
-def health():
-    return {"status": "UP"}
+def health(request: Request, db: Annotated[Session, Depends(get_db)]):
+    settings = get_settings()
+    checks: dict[str, str] = {}
+    db_ok = True
+    try:
+        db.execute(text("SELECT 1"))
+        checks["database"] = "UP"
+    except Exception:
+        db_ok = False
+        checks["database"] = "DOWN"
+
+    worker = getattr(getattr(request, "app", None), "state", None)
+    worker = getattr(worker, "tool_queue_worker", None)
+    if not settings.tool_queue_enabled:
+        checks["toolQueueWorker"] = "DISABLED"
+    elif worker is None:
+        checks["toolQueueWorker"] = "NOT_ATTACHED"
+    else:
+        dispatcher = getattr(worker, "dispatcher", None)
+        checks["toolQueueWorker"] = "UP" if (dispatcher is not None and dispatcher.is_alive()) else "STOPPED"
+
+    if not db_ok:
+        return JSONResponse(status_code=503, content={"status": "DOWN", "checks": checks})
+    return {"status": "UP", "checks": checks}
 
 
 @router.get("/config")
@@ -82,18 +125,55 @@ def profile(user: Annotated[UserAccount, Depends(current_user)]):
 
 @router.post("/api/auth/login")
 def login(request: AuthLoginRequest, http_request: Request, db: Annotated[Session, Depends(get_db)]):
+    settings = get_settings()
     user = authenticate_credentials(
         request.username,
         request.password,
         db,
-        client_ip=client_ip_from_request(http_request),
+        client_ip=client_ip_from_request(http_request, settings),
     )
-    settings = get_settings()
     return {
         "accessToken": create_access_token(user, settings),
         "tokenType": "Bearer",
         "expiresIn": max(60, settings.auth_token_ttl_seconds),
         "profile": _profile(user),
+    }
+
+
+@router.post("/api/auth/logout")
+def logout(http_request: Request, _: Annotated[UserAccount, Depends(current_user)]):
+    header = http_request.headers.get("authorization", "")
+    revoked = False
+    if header.lower().startswith("bearer "):
+        revoked = revoke_access_token(header.split(" ", 1)[1], get_settings())
+    return {"status": "ok", "revoked": revoked}
+
+
+@router.post("/api/auth/change-password")
+def change_password(
+    request: PasswordChangeRequest,
+    http_request: Request,
+    user: Annotated[UserAccount, Depends(current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    settings = get_settings()
+    if not verify_password(request.currentPassword, user.password_hash):
+        raise HTTPException(400, "当前密码不正确")
+    if request.newPassword == request.currentPassword:
+        raise HTTPException(422, "新密码不能与当前密码相同")
+    validate_new_password(request.newPassword, settings)
+    user.password_hash = hash_password(request.newPassword)
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    header = http_request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        revoke_access_token(header.split(" ", 1)[1], settings)
+    return {
+        "status": "ok",
+        "accessToken": create_access_token(user, settings),
+        "tokenType": "Bearer",
+        "expiresIn": max(60, settings.auth_token_ttl_seconds),
     }
 
 
@@ -106,14 +186,82 @@ def _profile(user: UserAccount) -> dict:
     }
 
 
+def _ensure_student_only(user: UserAccount) -> None:
+    if "ROLE_ADMIN" in user.roles or "ROLE_USER" not in user.roles:
+        raise HTTPException(403, "管理员账号只能查看后台记录，不能发起学生对话。")
+
+
+@router.get("/api/sessions/me", response_model=list[StudentSessionSummaryResponse])
+def my_sessions(
+    user: Annotated[UserAccount, Depends(current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(30, ge=1, le=100),
+):
+    _ensure_student_only(user)
+    sessions = (
+        db.query(ChatSession)
+        .filter(ChatSession.user_id == user.id)
+        .order_by(ChatSession.updated_at.desc(), ChatSession.id.desc())
+        .limit(limit)
+        .all()
+    )
+    if not sessions:
+        return []
+    counts = dict(
+        db.query(ChatMessage.session_id, func.count(ChatMessage.id))
+        .filter(ChatMessage.session_id.in_([s.id for s in sessions]))
+        .group_by(ChatMessage.session_id)
+        .all()
+    )
+    return [
+        StudentSessionSummaryResponse(
+            sessionId=sess.public_id,
+            title=sess.title,
+            messageCount=int(counts.get(sess.id, 0)),
+            createdAt=sess.created_at,
+            updatedAt=sess.updated_at,
+        )
+        for sess in sessions
+    ]
+
+
+@router.get("/api/sessions/me/{session_id}", response_model=ConversationResponse)
+def my_session_detail(
+    session_id: str,
+    user: Annotated[UserAccount, Depends(current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    _ensure_student_only(user)
+    session = (
+        db.query(ChatSession)
+        .filter(ChatSession.public_id == session_id, ChatSession.user_id == user.id)
+        .first()
+    )
+    if session is None:
+        raise HTTPException(404, "未找到该会话")
+    messages = (
+        db.query(ChatMessage)
+        .filter(ChatMessage.session_id == session.id, ChatMessage.user_id == user.id)
+        .order_by(ChatMessage.id.asc())
+        .all()
+    )
+    return ConversationResponse(
+        sessionId=session.public_id,
+        title=session.title,
+        messages=[
+            ConversationMessageResponse(role=m.role, content=m.content, createdAt=m.created_at)
+            for m in messages
+        ],
+    )
+
+
 @router.post("/api/chat/stream")
 async def chat_stream(
     request: ChatRequest,
     user: Annotated[UserAccount, Depends(current_user)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    if "ROLE_ADMIN" in user.roles or "ROLE_USER" not in user.roles:
-        raise HTTPException(403, "管理员账号只能查看后台记录，不能发起学生对话。")
+    _ensure_student_only(user)
     bind = db.get_bind()
     user_id = user.id
     settings = get_settings()
@@ -261,9 +409,10 @@ def admin_ack_case(
     db: Annotated[Session, Depends(get_db)],
     request: CaseAckRequest = Body(default_factory=CaseAckRequest),
 ):
-    if db.get(RiskCase, case_id) is None:
-        raise HTTPException(404, f"未找到个案 #{case_id}")
-    case = ToolOrchestrationService(db, get_settings()).acknowledge_case(case_id, admin.username, request.note)
+    try:
+        case = ToolOrchestrationService(db, get_settings()).acknowledge_case(case_id, admin.username, request.note)
+    except LookupError as exc:
+        raise HTTPException(404, f"未找到个案 #{case_id}") from exc
     return RiskCaseResponse(
         id=case.id,
         reportId=case.report_id,
@@ -295,15 +444,99 @@ def admin_add_case_note(
 ):
     if not request.note.strip():
         raise HTTPException(422, "跟进记录不能为空")
-    if db.get(RiskCase, case_id) is None:
-        raise HTTPException(404, f"未找到个案 #{case_id}")
-    record = ToolOrchestrationService(db, get_settings()).add_case_note(case_id, admin.username, request.note)
+    try:
+        record = ToolOrchestrationService(db, get_settings()).add_case_note(case_id, admin.username, request.note)
+    except LookupError as exc:
+        raise HTTPException(404, f"未找到个案 #{case_id}") from exc
     return CaseNoteResponse(
         id=record.id,
         caseId=record.case_id,
         actor=record.actor,
         note=record.note,
         createdAt=record.created_at,
+    )
+
+
+@router.get("/api/admin/users", response_model=list[UserAccountResponse])
+def admin_list_users(
+    _: Annotated[UserAccount, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    users = db.query(UserAccount).order_by(UserAccount.id.asc()).offset(offset).limit(limit).all()
+    return [
+        UserAccountResponse(
+            id=u.id,
+            username=u.username,
+            displayName=u.display_name,
+            roles=u.roles,
+            createdAt=u.created_at,
+        )
+        for u in users
+    ]
+
+
+@router.post("/api/admin/users", response_model=UserAccountResponse, status_code=201)
+def admin_create_user(
+    request: UserCreateRequest,
+    _: Annotated[UserAccount, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    settings = get_settings()
+    validate_new_password(request.password, settings)
+    username = request.username.strip()
+    if db.query(UserAccount.id).filter(UserAccount.username == username).first() is not None:
+        raise HTTPException(409, f"账号 {username} 已存在")
+    account = UserAccount(
+        username=username,
+        display_name=request.displayName.strip(),
+        password_hash=hash_password(request.password),
+    )
+    account.roles = {"ROLE_ADMIN", "ROLE_USER"} if request.role == "admin" else {"ROLE_USER"}
+    db.add(account)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, f"账号 {username} 已存在") from exc
+    db.refresh(account)
+    return UserAccountResponse(
+        id=account.id,
+        username=account.username,
+        displayName=account.display_name,
+        roles=account.roles,
+        createdAt=account.created_at,
+    )
+
+
+@router.get("/api/admin/metrics")
+def admin_metrics(
+    http_request: Request,
+    _: Annotated[UserAccount, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    format: str | None = Query(None),
+):
+    job_counts = dict(
+        db.query(ToolJob.status, func.count(ToolJob.id))
+        .group_by(ToolJob.status)
+        .all()
+    )
+    dlq_count = int(db.query(func.count(DeadLetterRecord.id)).scalar() or 0)
+    gauges = {
+        "tool_queue_pending": int(job_counts.get(ToolJobStatus.PENDING.value, 0)),
+        "tool_queue_running": int(job_counts.get(ToolJobStatus.RUNNING.value, 0)),
+        "tool_queue_dead": int(job_counts.get(ToolJobStatus.DEAD.value, 0)),
+        "tool_dead_letters_total": dlq_count,
+    }
+    want_json = (format or "").strip().lower() == "json" or (
+        not format and "application/json" in http_request.headers.get("accept", "").lower()
+    )
+    if want_json:
+        return METRICS.snapshot(extra_gauges=gauges)
+    return PlainTextResponse(
+        content=METRICS.render_prometheus(extra_gauges=gauges),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
     )
 
 

@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from app.agents.harness import DuplicateTurn, CareHarborAgentHarness
 from app.core.config import Settings
 from app.core.enums import RiskLevel
+from app.core.observability import METRICS, get_request_id
 from app.models.entities import UserAccount
 from app.schemas.dtos import ChatRequest, ChatStreamEvent
 from app.services.agent_models import AgentModelRegistry
@@ -46,7 +47,7 @@ class ChatService:
                 # so client disconnects cannot silently skip high-risk actions.
                 await self.agent_harness.dispatch_tools(outcome.tool_plan)
             except Exception as exc:
-                logger.error("Tool dispatch failed (%s)", type(exc).__name__)
+                logger.error("Tool dispatch failed (%s) request_id=%s", type(exc).__name__, get_request_id())
             fixed = None
             if outcome.risk_level == RiskLevel.HIGH.value:
                 fixed = high_risk_safe_response()
@@ -89,8 +90,10 @@ class ChatService:
                 "ttft_ms": recorded_ttft,
                 "total_ms": total_ms,
             }
+            METRICS.inc_chat_stream("high_risk" if outcome.risk_level == RiskLevel.HIGH.value else "completed")
             logger.info(
-                "Chat stream telemetry session=%s harness_ms=%.2f ttft_ms=%.2f total_ms=%.2f",
+                "Chat stream telemetry request_id=%s session=%s harness_ms=%.2f ttft_ms=%.2f total_ms=%.2f",
+                get_request_id(),
                 sid,
                 harness_ms,
                 recorded_ttft,
@@ -99,7 +102,8 @@ class ChatService:
             finished = True
             yield sse("done", ChatStreamEvent(type="done", sessionId=outcome.session.public_id).model_dump())
         except Exception as exc:
-            logger.error("Chat stream failed (%s)", type(exc).__name__)
+            METRICS.inc_chat_stream("duplicate" if isinstance(exc, DuplicateTurn) else "error")
+            logger.error("Chat stream failed (%s) request_id=%s", type(exc).__name__, get_request_id())
             if not emitted and (getattr(self.agent_harness, "emergency_required", False)
                                 or has_high_risk_signal(getattr(request, "message", ""))):
                 yield sse("token", ChatStreamEvent(type="token", sessionId=request.sessionId,
@@ -117,7 +121,7 @@ class ChatService:
                 try:
                     await asyncio.shield(run_in_threadpool(self.agent_harness.interrupt))
                 except BaseException:
-                    logger.error("Failed to persist stream interruption")
+                    logger.error("Failed to persist stream interruption request_id=%s", get_request_id())
 
 
 async def managed_chat_stream(bind, user_id: int, request: ChatRequest, settings: Settings):
@@ -140,7 +144,8 @@ async def managed_chat_stream(bind, user_id: int, request: ChatRequest, settings
         async for chunk in service.stream_chat(stream_user, request):
             yield chunk
     except Exception as exc:
-        logger.error("Managed chat stream setup failed (%s)", type(exc).__name__)
+        METRICS.inc_chat_stream("error")
+        logger.error("Managed chat stream setup failed (%s) request_id=%s", type(exc).__name__, get_request_id())
         if has_high_risk_signal(getattr(request, "message", "")):
             yield sse(
                 "token",
@@ -167,16 +172,23 @@ async def managed_chat_stream(bind, user_id: int, request: ChatRequest, settings
 
 async def student_tokens(stream):
     """Keep a bounded lookbehind so split internal labels never reach the browser."""
-    blocked = re.compile(r"riskLevel|emotionScore|privateMemoryKey|风险等级|评估分数|(?:risk|intent)\s{0,8}[:=]|系统提示词", re.I)
+    blocked = re.compile(
+        r"riskLevel|emotionScore|emotion_score|privateMemoryKey|private_memory|SAFETY_OVERRIDE|assessment_json|tool_plan|风险等级|评估分数|(?:risk|intent)\s{0,8}[:=]|系统提示词",
+        re.I,
+    )
     pending = ""
+    emitted_any = False
     async for token in stream:
         pending += token
         if blocked.search(pending):
-            yield "我可以继续和你讨论目前遇到的问题。"
+            fallback = "我可以继续和你讨论目前遇到的问题。"
+            yield f"\n\n{fallback}" if emitted_any else fallback
             return
-        if len(pending) > 48:
-            yield pending[:-24]
-            pending = pending[-24:]
+        if len(pending) > 64:
+            chunk = pending[:-32]
+            emitted_any = True
+            yield chunk
+            pending = pending[-32:]
     if pending:
         yield pending
 

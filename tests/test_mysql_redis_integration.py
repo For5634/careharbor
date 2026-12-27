@@ -342,6 +342,20 @@ class MySqlRedisIntegrationTests(unittest.TestCase):
             stream_sid = events[0]["sessionId"]
             redis_msgs = store.load_recent(stream_sid)
             self.assertGreaterEqual(len(redis_msgs), 2)
+
+            # Verify cross-worker Bearer token revocation persisted in real Redis with positive TTL
+            import time
+            from app.core.security import TokenRevocationStore
+
+            rev_store = TokenRevocationStore()
+            test_jti = f"it-jti-{uuid.uuid4().hex[:12]}"
+            rev_store.revoke(test_jti, expires_at=time.time() + 120.0, settings=settings)
+            rev_store.reset()  # Clear local in-memory cache to prove lookup hits real Redis
+            self.assertTrue(rev_store.is_revoked(test_jti, settings=settings))
+            ttl_rev = rclient.ttl(f"{TokenRevocationStore._KEY_PREFIX}{test_jti}")
+            self.assertGreater(ttl_rev, 0)
+            self.assertLessEqual(ttl_rev, 120)
+            rclient.delete(f"{TokenRevocationStore._KEY_PREFIX}{test_jti}")
         finally:
             rclient.close()
             engine.dispose()

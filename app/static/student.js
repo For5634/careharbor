@@ -1,7 +1,10 @@
 const AUTH_KEY = "careharbor.auth";
+const ACTIVE_SESSION_KEY = "careharbor.student.activeSession";
 
 const state = {
   sessionId: null,
+  sessions: [],
+  sessionLoadSeq: 0,
   sending: false,
   abortController: null,
   profile: null,
@@ -13,6 +16,7 @@ const els = {
   modelState: document.querySelector("#modelState"),
   activeAccount: document.querySelector("#activeAccount"),
   switchAccount: document.querySelector("#switchAccount"),
+  sessionList: document.querySelector("#sessionList"),
   messages: document.querySelector("#messages"),
   chatForm: document.querySelector("#chatForm"),
   messageInput: document.querySelector("#messageInput"),
@@ -32,6 +36,17 @@ function readAuth() {
 
 function clearAuth() {
   sessionStorage.removeItem(AUTH_KEY);
+  sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+}
+
+function setActiveSession(sessionId) {
+  state.sessionId = sessionId || null;
+  if (state.sessionId) {
+    sessionStorage.setItem(ACTIVE_SESSION_KEY, state.sessionId);
+  } else {
+    sessionStorage.removeItem(ACTIVE_SESSION_KEY);
+  }
+  renderSessionList();
 }
 
 function authHeader() {
@@ -69,6 +84,13 @@ function isAdmin(profile) {
 
 function displayModel(model) {
   return (model || "").includes("careharbor-qwen2.5-7b-ft") ? "微调 Qwen2.5-7B" : model;
+}
+
+function displayTime(iso) {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "";
+  return dt.toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
 async function checkHealth() {
@@ -111,6 +133,77 @@ async function loadAgentStatus() {
     }
   } catch {
     setPill(els.modelState, "状态读取失败", "warn");
+  }
+}
+
+function renderSessionList() {
+  if (!els.sessionList) return;
+  els.sessionList.innerHTML = "";
+  if (!state.sessions.length) {
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = "暂无历史会话";
+    els.sessionList.append(hint);
+    return;
+  }
+  for (const item of state.sessions) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "session-item";
+    btn.dataset.sessionId = item.sessionId;
+    if (item.sessionId === state.sessionId) {
+      btn.classList.add("active");
+    }
+    const title = document.createElement("strong");
+    title.textContent = item.title || "心理陪伴会话";
+    const meta = document.createElement("small");
+    meta.textContent = `${item.messageCount || 0} 条消息 · ${displayTime(item.updatedAt)}`;
+    btn.append(title, meta);
+    btn.addEventListener("click", () => {
+      if (state.sending || item.sessionId === state.sessionId) return;
+      openSession(item.sessionId);
+    });
+    els.sessionList.append(btn);
+  }
+}
+
+async function loadSessions({ restoreActive = false } = {}) {
+  try {
+    const response = await api("/api/sessions/me?limit=20");
+    state.sessions = await response.json();
+    renderSessionList();
+    if (restoreActive) {
+      const savedId = sessionStorage.getItem(ACTIVE_SESSION_KEY);
+      if (savedId && state.sessions.some((s) => s.sessionId === savedId)) {
+        await openSession(savedId);
+      }
+    }
+  } catch {
+    // Keep student chat usable even if session list fails transiently.
+  }
+}
+
+async function openSession(sessionId) {
+  const seq = ++state.sessionLoadSeq;
+  setPill(els.sessionBadge, "加载会话中", "warn");
+  try {
+    const response = await api(`/api/sessions/me/${encodeURIComponent(sessionId)}`);
+    const detail = await response.json();
+    if (seq !== state.sessionLoadSeq) return;
+    setActiveSession(detail.sessionId);
+    els.messages.innerHTML = "";
+    if (!detail.messages?.length) {
+      els.messages.innerHTML = `<div class="empty"><strong>会话已恢复</strong><p>可以继续在这里倾诉。</p></div>`;
+    } else {
+      for (const msg of detail.messages) {
+        const role = (msg.role || "").toUpperCase() === "USER" ? "user" : "assistant";
+        addMessage(role, msg.content || "");
+      }
+    }
+    setPill(els.sessionBadge, "READY");
+  } catch {
+    if (seq !== state.sessionLoadSeq) return;
+    setPill(els.sessionBadge, "会话加载失败", "warn");
   }
 }
 
@@ -196,7 +289,7 @@ async function sendMessage(event) {
 
   const handleEvent = (eventData) => {
     if (eventData.type === "done") completed = true;
-    if (eventData.type === "meta" && eventData.sessionId) state.sessionId = eventData.sessionId;
+    if (eventData.type === "meta" && eventData.sessionId) setActiveSession(eventData.sessionId);
     if (eventData.type === "token") {
       raw += eventData.content || "";
       assistant.textContent = raw;
@@ -231,6 +324,7 @@ async function sendMessage(event) {
       buffer = parseSse(buffer, handleEvent, false);
     }
     if (!streamFailed) setPill(els.sessionBadge, completed ? "DONE" : "连接中断", completed ? "ok" : "danger");
+    loadSessions({ restoreActive: false });
   } catch (error) {
     if (error.name === "AbortError") {
       if (!raw) assistant.textContent = "已停止本次生成。";
@@ -261,14 +355,26 @@ function stopGeneration() {
 
 function resetSession() {
   if (state.sending) return;
-  state.sessionId = null;
+  setActiveSession(null);
   els.messages.innerHTML = `<div class="empty"><strong>新会话已开始</strong><p>你可以继续输入新的问题。</p></div>`;
   setPill(els.sessionBadge, "READY");
 }
 
-function logout() {
+async function logout() {
   if (state.abortController) state.abortController.abort();
+  const auth = readAuth();
   clearAuth();
+  if (auth?.token) {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${auth.token}` },
+        keepalive: true
+      });
+    } catch {
+      // Ignore network errors while exiting.
+    }
+  }
   window.location.assign("/");
 }
 
@@ -279,11 +385,29 @@ document.querySelectorAll("[data-quick]").forEach((button) => {
   });
 });
 els.chatForm.addEventListener("submit", sendMessage);
+els.messageInput.addEventListener("keydown", (event) => {
+  if (
+    event.key === "Enter" &&
+    !event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.isComposing &&
+    event.keyCode !== 229
+  ) {
+    event.preventDefault();
+    if (!state.sending && els.messageInput.value.trim()) {
+      els.chatForm.requestSubmit();
+    }
+  }
+});
 if (els.stopButton) els.stopButton.addEventListener("click", stopGeneration);
 els.newSession.addEventListener("click", resetSession);
 els.switchAccount.addEventListener("click", logout);
 
 checkHealth();
 loadProfile().then((profile) => {
-  if (profile) loadAgentStatus();
+  if (!profile) return;
+  loadAgentStatus();
+  loadSessions({ restoreActive: true });
 });

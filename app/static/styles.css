@@ -913,6 +913,7 @@ textarea {
   display: grid;
   gap: 8px;
   align-content: start;
+  min-width: 0;
 }
 
 .mini-card-head {
@@ -938,7 +939,10 @@ textarea {
   background: #eef3ff;
   padding: 3px 6px;
   border-radius: 4px;
-  overflow-wrap: anywhere;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .trace-columns {
@@ -1182,6 +1186,48 @@ textarea {
 
 .status-card.tone-neutral {
   border-top: 3px solid #aebde7;
+}
+
+.session-list {
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.session-item {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #fbfdfc;
+  color: var(--text);
+  display: grid;
+  gap: 4px;
+}
+
+.session-item:hover {
+  border-color: #9fb7ae;
+  background: #f2faf7;
+}
+
+.session-item.active {
+  border-color: var(--student);
+  background: #e6f6f3;
+}
+
+.session-item strong {
+  font-size: 14px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-item small {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 @media (max-width: 1120px) {

@@ -1169,9 +1169,21 @@ async function runKnowledgeAction(kind) {
   }
 }
 
-function logout() {
+async function logout() {
   if (state.conversationController) state.conversationController.abort();
+  const auth = readAuth();
   clearAuth();
+  if (auth?.token) {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${auth.token}` },
+        keepalive: true
+      });
+    } catch {
+      // Ignore network errors while exiting.
+    }
+  }
   window.location.assign("/");
 }
 
