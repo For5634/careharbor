@@ -112,12 +112,19 @@ python run_studio.py
 OPENAI_API_KEY=sk-xxx OPENAI_MODEL=gpt-4o-mini python run_studio.py
 ```
 
-### 方式 B：单容器 Docker 演示启动（端口 `7860`）
+### 方式 B：单容器 Docker / Hugging Face Spaces / ModelScope 创空间部署（端口 `7860`）
 
 ```bash
 docker build -t careharbor .
 docker run --rm -p 7860:7860 -e STUDIO_MODE=true careharbor
+
+# 一键将最新运行时同步到 Hugging Face Spaces 或 ModelScope 创空间（自动写入 Docker SDK Frontmatter 与 STUDIO_MODE=true）
+python scripts/sync-studio-demos.py --target hf --dest ../hf-spaces/careharbor-demo --clean --commit --push
+python scripts/sync-studio-demos.py --target modelscope --dest ../modelscope-studios/careharbor-demo --clean --commit --push
 ```
+
+> `Dockerfile` 已原生使用非 root UID/GID `1000`（`careharbor`）并在检测到 `STUDIO_MODE=true`、`SPACE_ID` 或 `MODELSCOPE_ENVIRONMENT` 时自动启动 `run_studio.py`；非生产 Studio 模式自动配置受控 `ALLOWED_FRAME_ANCESTORS` 白名单以兼容创空间 iframe 嵌入（生产默认保持 `X-Frame-Options: DENY` 与 `frame-ancestors 'none'`）。
+
 
 ### 方式 C：全栈生产形态（Docker Compose：MySQL 8 + Redis 7 + FastAPI，端口 `8080`）
 
@@ -168,6 +175,7 @@ docker compose up -d --build
 | --- | --- | --- |
 | `APP_ENVIRONMENT` | `development` | 运行环境；设为 `production` 时强制拒绝弱口令、禁用 Basic Auth、强制 SMTP TLS/SSL、隐藏 Swagger 文档并关闭 `/api/demo/info` |
 | `TRUSTED_PROXY_IPS` | 空 | 可信反向代理 IP/CIDR 列表（逗号分隔）；配置后仅对可信反代来源解析 `X-Forwarded-For` / `X-Real-IP`，防登录限流误伤全站与 IP 伪造 |
+| `ALLOWED_FRAME_ANCESTORS` | 空 | 可选 CSP `frame-ancestors` 白名单；留空时默认强制 `X-Frame-Options: DENY` 与 `frame-ancestors 'none'`，非生产 `run_studio.py` 自动放行 HF Spaces / ModelScope 创空间 iframe |
 | `DEMO_QUICK_LOGIN` | `false` | 是否开启登录页一键体验按钮（生产环境强制禁用） |
 | `AGENT_FRAMEWORK` | `event_driven_multi_agent` | 编排运行时：`event_driven_multi_agent` / `langgraph` / `custom` |
 | `AGENT_PARALLEL_CLAIMS_ENABLED` | `true` | 是否开启同轮独立非 DB Agent 并行扇出（`UnderstandingAgent` + `SafetyAgent`） |

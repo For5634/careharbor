@@ -131,18 +131,33 @@ class KnowledgeBodyLimit:
 class SecurityAndCacheHeadersMiddleware:
     """Pure ASGI middleware adding security headers and no-store caching without breaking streaming/413."""
 
-    CSP = (
+    CSP_BASE = (
         "default-src 'self'; "
         "img-src 'self' data:; "
         "style-src 'self' 'unsafe-inline'; "
         "script-src 'self'; "
         "connect-src 'self'; "
         "object-src 'none'; "
-        "frame-ancestors 'none'"
-    ).encode("ascii")
+    )
+    CSP = (CSP_BASE + "frame-ancestors 'none'").encode("ascii")
 
     def __init__(self, app):
         self.app = app
+
+    @classmethod
+    def _frame_policy(cls) -> tuple[bytes, bool]:
+        raw = (getattr(get_settings(), "allowed_frame_ancestors", "") or "").strip()
+        if not raw:
+            return cls.CSP, True
+        tokens = [
+            tok
+            for tok in raw.split()
+            if tok and not any(ch in tok for ch in (";", "\r", "\n", '"', "\\"))
+        ]
+        if not tokens:
+            return cls.CSP, True
+        csp = (cls.CSP_BASE + "frame-ancestors " + " ".join(tokens)).encode("ascii", errors="ignore")
+        return csp, False
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -150,6 +165,7 @@ class SecurityAndCacheHeadersMiddleware:
         path = scope.get("path", "")
         skip_csp = path in {"/docs", "/redoc", "/openapi.json"}
         needs_no_store = path == "/" or path.startswith("/api/") or path.endswith((".html", ".js", ".css"))
+        csp_header, deny_frames = self._frame_policy()
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
@@ -157,14 +173,14 @@ class SecurityAndCacheHeadersMiddleware:
                 existing = {k.lower() for k, _ in headers}
                 if b"x-content-type-options" not in existing:
                     headers.append((b"x-content-type-options", b"nosniff"))
-                if b"x-frame-options" not in existing:
+                if deny_frames and b"x-frame-options" not in existing:
                     headers.append((b"x-frame-options", b"DENY"))
                 if b"referrer-policy" not in existing:
                     headers.append((b"referrer-policy", b"strict-origin-when-cross-origin"))
                 if b"permissions-policy" not in existing:
                     headers.append((b"permissions-policy", b"camera=(), microphone=(), geolocation=()"))
                 if not skip_csp and b"content-security-policy" not in existing:
-                    headers.append((b"content-security-policy", self.CSP))
+                    headers.append((b"content-security-policy", csp_header))
                 if needs_no_store and b"cache-control" not in existing:
                     headers.append((b"cache-control", b"no-store"))
                 message = {**message, "headers": headers}

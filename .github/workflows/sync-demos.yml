@@ -1,0 +1,70 @@
+name: Sync Studio Demos
+
+on:
+  workflow_dispatch:
+    inputs:
+      hf_space_repo:
+        description: "Hugging Face Space repo slug (e.g. For5634/careharbor-demo; leave empty to skip)"
+        required: false
+        default: ""
+      modelscope_studio_repo:
+        description: "ModelScope Studio repo slug (e.g. For5634/careharbor-demo; leave empty to skip)"
+        required: false
+        default: ""
+
+jobs:
+  sync-demos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Sync Hugging Face Space
+        if: ${{ inputs.hf_space_repo != '' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_REPO: ${{ inputs.hf_space_repo }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::Missing repository secret HF_TOKEN"
+            exit 1
+          fi
+          if ! echo "$HF_REPO" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+            echo "::error::Invalid hf_space_repo slug: $HF_REPO"
+            exit 1
+          fi
+          git config --global user.name "careharbor-bot"
+          git config --global user.email "careharbor-bot@users.noreply.github.com"
+          git clone "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_REPO}" /tmp/hf-space
+          python scripts/sync-studio-demos.py \
+            --target hf \
+            --dest /tmp/hf-space \
+            --clean \
+            --commit \
+            --push
+
+      - name: Sync ModelScope Studio
+        if: ${{ inputs.modelscope_studio_repo != '' }}
+        env:
+          MODELSCOPE_TOKEN: ${{ secrets.MODELSCOPE_TOKEN }}
+          MS_REPO: ${{ inputs.modelscope_studio_repo }}
+        run: |
+          if [ -z "$MODELSCOPE_TOKEN" ]; then
+            echo "::error::Missing repository secret MODELSCOPE_TOKEN"
+            exit 1
+          fi
+          if ! echo "$MS_REPO" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+            echo "::error::Invalid modelscope_studio_repo slug: $MS_REPO"
+            exit 1
+          fi
+          git config --global user.name "careharbor-bot"
+          git config --global user.email "careharbor-bot@users.noreply.github.com"
+          git clone "https://oauth2:${MODELSCOPE_TOKEN}@www.modelscope.cn/studios/${MS_REPO}.git" /tmp/ms-studio
+          python scripts/sync-studio-demos.py \
+            --target modelscope \
+            --dest /tmp/ms-studio \
+            --clean \
+            --commit \
+            --push

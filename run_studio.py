@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+import tempfile
 from pathlib import Path
 from typing import MutableMapping
 
@@ -20,6 +21,20 @@ DEFAULT_PLACEHOLDER_SECRET = "development-only-secret-change-me"
 logger = logging.getLogger("careharbor.studio")
 
 
+def _resolve_writable_data_dir(candidate: Path) -> Path:
+    try:
+        candidate.mkdir(parents=True, exist_ok=True)
+        probe = candidate / ".write-probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return candidate
+    except OSError:
+        fallback = Path(tempfile.gettempdir()) / "careharbor-data"
+        fallback.mkdir(parents=True, exist_ok=True)
+        logger.warning("Data dir %s is not writable; falling back to %s", candidate, fallback)
+        return fallback
+
+
 def configure_studio_env(
     env: MutableMapping[str, str] | None = None,
     *,
@@ -27,12 +42,15 @@ def configure_studio_env(
 ) -> dict[str, str]:
     """Populate safe zero-dependency defaults for single-container Studio runs."""
     target = env if env is not None else os.environ
-    resolved_data = data_dir or Path(target.get("CAREHARBOR_DATA_DIR", "data"))
-    resolved_data.mkdir(parents=True, exist_ok=True)
+    resolved_data = _resolve_writable_data_dir(data_dir or Path(target.get("CAREHARBOR_DATA_DIR", "data")))
 
     app_env = target.setdefault("APP_ENVIRONMENT", "development").strip().lower()
     if app_env not in {"prod", "production"}:
         target.setdefault("DEMO_QUICK_LOGIN", "true")
+        target.setdefault(
+            "ALLOWED_FRAME_ANCESTORS",
+            "'self' https://huggingface.co https://*.hf.space https://modelscope.cn https://*.modelscope.cn https://*.modelscope.net",
+        )
     else:
         target["DEMO_QUICK_LOGIN"] = "false"
 
@@ -65,7 +83,7 @@ def configure_studio_env(
     target.setdefault("REDIS_SOCKET_TIMEOUT_SECONDS", "0.5")
 
     host = target.get("SERVER_HOST") or target.get("HOST") or "0.0.0.0"
-    port = str(target.get("PORT") or target.get("SERVER_PORT") or "7860")
+    port = str(target.get("PORT") or target.get("SERVER_PORT") or target.get("GRADIO_SERVER_PORT") or "7860")
     target["SERVER_HOST"] = host
     target["SERVER_PORT"] = port
 

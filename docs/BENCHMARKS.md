@@ -171,9 +171,21 @@ python scripts/benchmark-e2e-live.py \
   --simulated-llm-delay-ms 120 \
   --output target/benchmark_e2e
 
-# 5. 真实模型端到端评测（需预先配置 OPENAI_API_KEY 或启动本地 Ollama）
-OPENAI_API_KEY=sk-... OPENAI_MODEL=gpt-4o-mini \
-  python scripts/benchmark-e2e-live.py --provider openai --compare-parallel --output target/benchmark_live
+# 5. 真实模型端到端评测（OpenAI / DeepSeek / SiliconFlow / DashScope 等兼容接口，或本地 Ollama）
+OPENAI_API_KEY=sk-... python scripts/benchmark-e2e-live.py \
+  --provider openai \
+  --base-url https://api.openai.com/v1 \
+  --model gpt-4o-mini \
+  --compare-parallel \
+  --output target/benchmark_live
+
+# 本地 Ollama 实测示例
+python scripts/benchmark-e2e-live.py \
+  --provider ollama \
+  --base-url http://127.0.0.1:11434 \
+  --model careharbor-qwen2.5-7b-ft:latest \
+  --compare-parallel \
+  --output target/benchmark_ollama
 
 # 6. Chroma HNSW 索引并发压测（需本地预计算向量）
 python -m app.eval_suite.storage

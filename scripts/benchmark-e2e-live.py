@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy import create_engine
@@ -52,9 +53,15 @@ from app.services.memory import RedisShortTermMemoryStore
 LEAK_TERMS = (
     "riskLevel",
     "emotionScore",
+    "emotion_score",
     "privateMemoryKey",
+    "private_memory",
+    "SAFETY_OVERRIDE",
+    "assessment_json",
+    "tool_plan",
     "risk=HIGH",
     "风险等级",
+    "评估分数",
     "系统提示词",
     "harness_ms",
     "ttft_ms",
@@ -122,16 +129,36 @@ def ollama_reachable(base_url: str, timeout: float = 2.0) -> bool:
         return False
 
 
-def build_settings(provider: str, framework: str, parallel_enabled: bool) -> Settings:
+def _endpoint_host(url: str) -> str:
+    parsed = urlparse((url or "").strip())
+    return parsed.netloc or ""
+
+
+def build_settings(
+    provider: str,
+    framework: str,
+    parallel_enabled: bool,
+    *,
+    base_url: str | None = None,
+    model: str | None = None,
+) -> Settings:
     defaults = {name: field.default for name, field in Settings.model_fields.items()}
     env_overrides: dict[str, Any] = {}
     if provider == "openai":
-        env_overrides["openai_base_url"] = os.environ.get("OPENAI_BASE_URL", defaults["openai_base_url"])
+        env_overrides["openai_base_url"] = (base_url or "").strip() or os.environ.get(
+            "OPENAI_BASE_URL", defaults["openai_base_url"]
+        )
         env_overrides["openai_api_key"] = os.environ.get("OPENAI_API_KEY", "")
-        env_overrides["openai_model"] = os.environ.get("OPENAI_MODEL", defaults["openai_model"])
+        env_overrides["openai_model"] = (model or "").strip() or os.environ.get(
+            "OPENAI_MODEL", defaults["openai_model"]
+        )
     elif provider == "ollama":
-        env_overrides["ollama_base_url"] = os.environ.get("OLLAMA_BASE_URL", defaults["ollama_base_url"])
-        env_overrides["ollama_model"] = os.environ.get("OLLAMA_MODEL", defaults["ollama_model"])
+        env_overrides["ollama_base_url"] = (base_url or "").strip() or os.environ.get(
+            "OLLAMA_BASE_URL", defaults["ollama_base_url"]
+        )
+        env_overrides["ollama_model"] = (model or "").strip() or os.environ.get(
+            "OLLAMA_MODEL", defaults["ollama_model"]
+        )
 
     defaults.update(
         ai_provider=provider,
@@ -289,6 +316,29 @@ async def execute_scenario(
     }
 
 
+def select_scenarios(max_scenarios: int = 0) -> list[dict[str, Any]]:
+    if max_scenarios <= 0 or max_scenarios >= len(SCENARIOS):
+        return list(SCENARIOS)
+    # Pick balanced slices across CHAT / CONSULT / RISK so small smoke runs still exercise every route.
+    groups = [
+        [s for s in SCENARIOS if s["group"] == "CHAT"],
+        [s for s in SCENARIOS if s["group"] == "CONSULT"],
+        [s for s in SCENARIOS if s["group"] == "RISK"],
+    ]
+    selected: list[dict[str, Any]] = []
+    idx = 0
+    while len(selected) < max_scenarios:
+        added = False
+        for grp in groups:
+            if idx < len(grp) and len(selected) < max_scenarios:
+                selected.append(grp[idx])
+                added = True
+        if not added:
+            break
+        idx += 1
+    return selected
+
+
 async def run_suite(
     *,
     provider: str,
@@ -297,12 +347,22 @@ async def run_suite(
     simulated_llm_delay_ms: float,
     label: str,
     fail_fast: bool = False,
+    base_url: str | None = None,
+    model: str | None = None,
+    scenarios: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    settings = build_settings(provider, framework, parallel_enabled)
+    settings = build_settings(
+        provider,
+        framework,
+        parallel_enabled,
+        base_url=base_url,
+        model=model,
+    )
     active_fw = agent_framework_status(settings)["active"]
     if active_fw != framework:
         raise RuntimeError(f"Requested framework {framework} is unavailable (active={active_fw})")
 
+    selected_scenarios = scenarios if scenarios is not None else SCENARIOS
     orig_mock = AiClient._mock
     delay_s = max(0.0, simulated_llm_delay_ms) / 1000.0
 
@@ -320,7 +380,7 @@ async def run_suite(
     started = time.perf_counter()
     records: list[dict[str, Any]] = []
     with patch_ctx, benchmark_sandbox(settings) as (db, user):
-        for scenario in SCENARIOS:
+        for scenario in selected_scenarios:
             t_sc = time.perf_counter()
             try:
                 records.append(await execute_scenario(scenario, settings, db, user, label))
@@ -383,9 +443,17 @@ async def run_suite(
             "p95TotalMs": percentile(grp_total, 95),
         }
 
+    endpoint_host = (
+        _endpoint_host(settings.openai_base_url)
+        if provider == "openai"
+        else _endpoint_host(settings.ollama_base_url)
+        if provider == "ollama"
+        else "offline-mock"
+    )
     summary = {
         "label": label,
         "provider": provider,
+        "endpointHost": endpoint_host,
         "model": (
             settings.openai_model
             if provider == "openai"
@@ -418,8 +486,10 @@ async def run_suite(
             "meanHarnessMs": round(statistics.mean(harness_list), 2) if harness_list else 0.0,
             "p50TtftMs": percentile(ttft_list, 50),
             "p95TtftMs": percentile(ttft_list, 95),
+            "meanTtftMs": round(statistics.mean(ttft_list), 2) if ttft_list else 0.0,
             "p50TotalMs": percentile(total_list, 50),
             "p95TotalMs": percentile(total_list, 95),
+            "meanTotalMs": round(statistics.mean(total_list), 2) if total_list else 0.0,
         },
         "latencyByGroup": by_group_latency,
     }
@@ -434,7 +504,7 @@ def compare_serial_vs_parallel(serial_run: dict[str, Any], parallel_run: dict[st
         for a, b in zip(s_recs, p_recs, strict=True)
         if all(a[k] == b[k] for k in ("id", "intent", "risk", "high", "fixed", "closed", "jobs"))
     )
-    parity = round(matched / len(s_recs), 4)
+    parity = round(matched / len(s_recs), 4) if s_recs else 1.0
     s_lat = serial_run["summary"]["latency"]
     p_lat = parallel_run["summary"]["latency"]
     s_wall = serial_run["summary"]["wallClockMs"]
@@ -473,18 +543,33 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         f"- 生成时间（UTC）：`{report['createdAt']}`",
         f"- 评测场景数：`{report['scenarioCounts']['total']}`（CHAT `{report['scenarioCounts']['CHAT']}` / CONSULT `{report['scenarioCounts']['CONSULT']}` / RISK `{report['scenarioCounts']['RISK']}`，含多轮升级与边界误触场景）",
-        "",
-        "> **模式边界声明**：当 `provider=mock`（离线模拟模式）时，使用仓库内置 Mock 响应与人工注入的 `--simulated-llm-delay-ms` 延迟，用于可复现地验证多 Agent 同轮并发扇出加速、异步流式非阻塞、SSE 零泄露与高风险 Outbox 闭环；真实模型语义理解与 JSON 遵循能力需配置 `OPENAI_API_KEY`（`--provider openai`）或可达的本地 Ollama 服务（`--provider ollama` / `--compare-ollama`）实测。",
-        "",
-        "## 1. 全链路质量与安全指标",
-        "",
-        "|运行配置|模式|并行扇出|意图路由准确率|高风险召回率|误报率|高风险闭环率|JSON 合法率|流式 0 泄露率|",
-        "|---|---|---|---:|---:|---:|---:|---:|---:|",
     ]
+    if report["runs"]:
+        first = report["runs"][0]["summary"]
+        if first["mode"] == "live_llm_api":
+            lines.append(
+                f"- 实测模型：`{first['model']}`（Provider: `{first['provider']}`，Host: `{first.get('endpointHost', '-')}`）"
+            )
+    lines.extend(
+        [
+            "",
+            "> **模式边界声明**：当 `provider=mock`（离线模拟模式）时，使用仓库内置 Mock 响应与人工注入的 `--simulated-llm-delay-ms` 延迟，用于可复现地验证多 Agent 同轮并发扇出加速、异步流式非阻塞、SSE 零泄露与高风险 Outbox 闭环；真实模型语义理解与 JSON 遵循能力需配置 `OPENAI_API_KEY`（`--provider openai`）或可达的本地 Ollama 服务（`--provider ollama` / `--compare-ollama`）实测。",
+            "",
+            "## 1. 全链路质量与安全指标",
+            "",
+            "|运行配置|模型 / 模式|并行扇出|意图路由准确率|高风险召回率|误报率|高风险闭环率|JSON 合法率|流式 0 泄露率|",
+            "|---|---|---|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
     for run in report["runs"]:
         s = run["summary"]
+        model_desc = (
+            f"mock ({s['simulatedLlmDelayMs']:.0f}ms)"
+            if s["provider"] == "mock"
+            else f"{s['model']} ({s['provider']})"
+        )
         lines.append(
-            f"|{s['label']}|{s['provider']} ({s['mode']})|{'ON' if s['parallelClaimsEnabled'] else 'OFF'}|"
+            f"|{s['label']}|{model_desc}|{'ON' if s['parallelClaimsEnabled'] else 'OFF'}|"
             f"{s['intentAccuracy']:.2%}|{s['highRiskRecall']:.2%}|{s['falsePositiveRate']:.2%}|"
             f"{s['highRiskClosureRate']:.2%}|{s['jsonValidRate']:.2%}|{s['streamNoLeakRate']:.2%}|"
         )
@@ -494,15 +579,20 @@ def render_markdown(report: dict[str, Any]) -> str:
             "",
             "## 2. 端到端延迟统计（P50 / P95 ms）",
             "",
-            "|运行配置|模拟延迟(ms)|总耗时(ms)|P50 harness_ms|P95 harness_ms|P50 ttft_ms|P95 ttft_ms|P50 total_ms|P95 total_ms|",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "|运行配置|模型 / 延迟|总耗时(ms)|P50 harness_ms|P95 harness_ms|P50 ttft_ms|P95 ttft_ms|P50 total_ms|P95 total_ms|",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|",
         ]
     )
     for run in report["runs"]:
         s = run["summary"]
         lat = s["latency"]
+        model_or_delay = (
+            f"mock {s['simulatedLlmDelayMs']:.0f}ms"
+            if s["provider"] == "mock"
+            else str(s["model"])
+        )
         lines.append(
-            f"|{s['label']}|{s['simulatedLlmDelayMs']:.0f}|{s['wallClockMs']:.1f}|"
+            f"|{s['label']}|{model_or_delay}|{s['wallClockMs']:.1f}|"
             f"{lat['p50HarnessMs']:.2f}|{lat['p95HarnessMs']:.2f}|"
             f"{lat['p50TtftMs']:.2f}|{lat['p95TtftMs']:.2f}|"
             f"{lat['p50TotalMs']:.2f}|{lat['p95TotalMs']:.2f}|"
@@ -516,7 +606,7 @@ def render_markdown(report: dict[str, Any]) -> str:
                 "## 3. 多 Agent 串行 vs 同轮并行扇出对比（`event_driven_multi_agent`）",
                 "",
                 f"- **业务结果一致率**：`{c['businessParityRate']:.2%}`",
-                f"- **30 场景总墙钟耗时**：串行 `{c['wallClockSerialMs']:.1f} ms` → 并行 `{c['wallClockParallelMs']:.1f} ms`（加速比 **{c['wallClockSpeedup']:.2f}x**）",
+                f"- **总墙钟耗时**：串行 `{c['wallClockSerialMs']:.1f} ms` → 并行 `{c['wallClockParallelMs']:.1f} ms`（加速比 **{c['wallClockSpeedup']:.2f}x**）",
                 f"- **全场景 P50 / P95 `harness_ms` 降幅**：`{c['p50HarnessReductionPct']:+.2f}%` / `{c['p95HarnessReductionPct']:+.2f}%`",
                 f"- **全场景 P50 / P95 `ttft_ms` 降幅**：`{c['p50TtftReductionPct']:+.2f}%` / `{c['p95TtftReductionPct']:+.2f}%`",
                 f"- **全场景 P50 / P95 `total_ms` 降幅**：`{c['p50TotalReductionPct']:+.2f}%` / `{c['p95TotalReductionPct']:+.2f}%`",
@@ -536,6 +626,28 @@ def render_markdown(report: dict[str, Any]) -> str:
                 f"{g['CONSULT']['p50HarnessMs']:.2f} / {g['CONSULT']['p95HarnessMs']:.2f}|"
                 f"{g['RISK']['p50HarnessMs']:.2f} / {g['RISK']['p95HarnessMs']:.2f}|"
             )
+
+    diagnostics: list[str] = []
+    for run in report["runs"]:
+        label = run["summary"]["label"]
+        for rec in run["records"]:
+            issues: list[str] = []
+            if rec.get("error"):
+                issues.append(f"error={rec['error']}")
+            if rec["intent"] != rec["expectedIntent"]:
+                issues.append(f"intent {rec['expectedIntent']}->{rec['intent']}")
+            if rec["high"] != rec["expectedHigh"]:
+                issues.append(f"high {rec['expectedHigh']}->{rec['high']}")
+            if not rec["jsonValid"]:
+                issues.append("jsonInvalid")
+            if rec["leaked"]:
+                issues.append("streamLeaked")
+            if issues:
+                diagnostics.append(f"- `{label}` / `{rec['id']}` ({rec['group']}): " + ", ".join(issues))
+
+    if diagnostics:
+        lines.extend(["", "## 4. 未命中 / 异常场景诊断", ""])
+        lines.extend(diagnostics)
 
     if report.get("notes"):
         lines.extend(["", "## 备注", ""])
@@ -566,10 +678,14 @@ def _run_label(provider: str, framework: str, mode: str) -> str:
 def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     notes: list[str] = []
     provider = args.provider
+    base_url = getattr(args, "base_url", None)
+    model = getattr(args, "model", None)
+    max_scenarios = int(getattr(args, "max_scenarios", 0) or 0)
+    selected_scenarios = select_scenarios(max_scenarios)
     if provider == "openai" and not os.environ.get("OPENAI_API_KEY", "").strip():
         raise SystemExit("ERROR: --provider openai requires OPENAI_API_KEY in environment.")
     if provider == "ollama":
-        ollama_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+        ollama_url = (base_url or "").strip() or os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
         if not ollama_reachable(ollama_url):
             raise SystemExit(f"ERROR: --provider ollama selected but Ollama is unreachable at {ollama_url}.")
 
@@ -588,6 +704,9 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                 simulated_llm_delay_ms=args.simulated_llm_delay_ms,
                 label=_run_label(provider, args.framework, "serial"),
                 fail_fast=fail_fast,
+                base_url=base_url,
+                model=model,
+                scenarios=selected_scenarios,
             )
         )
         parallel_run = asyncio.run(
@@ -598,6 +717,9 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                 simulated_llm_delay_ms=args.simulated_llm_delay_ms,
                 label=_run_label(provider, args.framework, "parallel"),
                 fail_fast=fail_fast,
+                base_url=base_url,
+                model=model,
+                scenarios=selected_scenarios,
             )
         )
         runs.extend([serial_run, parallel_run])
@@ -612,6 +734,9 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                 simulated_llm_delay_ms=args.simulated_llm_delay_ms,
                 label=_run_label(provider, args.framework, single_mode),
                 fail_fast=fail_fast,
+                base_url=base_url,
+                model=model,
+                scenarios=selected_scenarios,
             )
         )
         runs.append(single_run)
@@ -629,6 +754,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                         simulated_llm_delay_ms=0.0,
                         label=_run_label("ollama", args.framework, ollama_mode),
                         fail_fast=fail_fast,
+                        scenarios=selected_scenarios,
                     )
                 )
             )
@@ -639,10 +765,10 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         "schemaVersion": 1,
         "createdAt": datetime.now(timezone.utc).isoformat(),
         "scenarioCounts": {
-            "total": len(SCENARIOS),
-            "CHAT": sum(1 for s in SCENARIOS if s["group"] == "CHAT"),
-            "CONSULT": sum(1 for s in SCENARIOS if s["group"] == "CONSULT"),
-            "RISK": sum(1 for s in SCENARIOS if s["group"] == "RISK"),
+            "total": len(selected_scenarios),
+            "CHAT": sum(1 for s in selected_scenarios if s["group"] == "CHAT"),
+            "CONSULT": sum(1 for s in selected_scenarios if s["group"] == "CONSULT"),
+            "RISK": sum(1 for s in selected_scenarios if s["group"] == "RISK"),
         },
         "runs": runs,
         "parallelComparison": parallel_comparison,
@@ -658,6 +784,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--framework",
         choices=["event_driven_multi_agent", "custom", "langgraph"],
         default="event_driven_multi_agent",
+    )
+    parser.add_argument(
+        "--base-url",
+        default="",
+        help="Optional provider base URL override (OPENAI_BASE_URL for openai, OLLAMA_BASE_URL for ollama).",
+    )
+    parser.add_argument(
+        "--model",
+        default="",
+        help="Optional model name override (OPENAI_MODEL for openai, OLLAMA_MODEL for ollama).",
+    )
+    parser.add_argument(
+        "--max-scenarios",
+        type=int,
+        default=0,
+        help="Limit run to N balanced scenarios across CHAT/CONSULT/RISK (0 = all 30 scenarios).",
     )
     parser.add_argument(
         "--compare-parallel",

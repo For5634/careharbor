@@ -25,8 +25,8 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system careharbor \
-    && useradd --system --gid careharbor --home-dir /app --shell /usr/sbin/nologin careharbor
+    && groupadd -g 1000 careharbor \
+    && useradd -M -u 1000 -g 1000 --home-dir /app --shell /usr/sbin/nologin careharbor
 
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=careharbor:careharbor app ./app
@@ -43,6 +43,6 @@ USER careharbor
 EXPOSE 8080 7860
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD sh -c 'TARGET_PORT="${PORT:-$( [ "${STUDIO_MODE:-false}" = "true" ] && echo 7860 || echo 8080 )}"; curl -fsS "http://127.0.0.1:${TARGET_PORT}/config" >/dev/null || exit 1'
+    CMD sh -c 'IS_STUDIO=false; if [ "${STUDIO_MODE:-false}" = "true" ] || [ -n "${SPACE_ID:-}" ] || [ -n "${MODELSCOPE_ENVIRONMENT:-}" ]; then IS_STUDIO=true; fi; TARGET_PORT="${PORT:-$( [ "$IS_STUDIO" = "true" ] && echo 7860 || echo 8080 )}"; curl -fsS "http://127.0.0.1:${TARGET_PORT}/config" >/dev/null || exit 1'
 
-CMD ["sh", "-c", "if [ \"${STUDIO_MODE:-false}\" = \"true\" ]; then exec python run_studio.py; else exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}; fi"]
+CMD ["sh", "-c", "if [ \"${STUDIO_MODE:-false}\" = \"true\" ] || [ -n \"${SPACE_ID:-}\" ] || [ -n \"${MODELSCOPE_ENVIRONMENT:-}\" ]; then exec python run_studio.py; else exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}; fi"]
