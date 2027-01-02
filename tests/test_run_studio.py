@@ -116,6 +116,88 @@ class RunStudioLauncherTests(unittest.TestCase):
             self.assertIn("app_port: 7860", readme_text)
             self.assertIn("CareHarbor", readme_text)
 
+    def test_sync_studio_demos_branch_autodetect_redact_dry_run_and_clean_push(self):
+        import io
+        import subprocess
+        from contextlib import redirect_stdout
+
+        sync_mod = _load_sync_module()
+
+        # Credential redaction in git stderr/stdout
+        redacted = sync_mod._redact_text("fatal: unable to access 'https://user:secret_tok@modelscope.cn/foo.git/'")
+        self.assertNotIn("secret_tok", redacted)
+        self.assertIn("https://***@modelscope.cn/foo.git/", redacted)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            bare = tmp / "remote.git"
+            dest = tmp / "ms-studio"
+            subprocess.run(["git", "init", "--bare", "-b", "master", str(bare)], check=True, capture_output=True)
+            subprocess.run(["git", "init", "-b", "master", str(dest)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(dest), "config", "user.name", "Tester"], check=True)
+            subprocess.run(["git", "-C", str(dest), "config", "user.email", "tester@example.com"], check=True)
+            subprocess.run(["git", "-C", str(dest), "remote", "add", "origin", str(bare)], check=True)
+
+            # Auto-detect destination branch = master
+            self.assertEqual(sync_mod.detect_git_branch(dest, target="modelscope"), "master")
+
+            # Dry-run should not write files and should report detected branch
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = sync_mod.main(["--target", "modelscope", "--dest", str(dest), "--dry-run"])
+            self.assertEqual(rc, 0)
+            self.assertIn("branch=master", buf.getvalue())
+            self.assertFalse((dest / "run_studio.py").exists())
+
+            # Sync + commit only (not pushed yet)
+            sync_mod.sync_bundle(target="modelscope", dest=dest, clean=True)
+            res_commit = sync_mod.commit_and_push(
+                dest,
+                message="test sync",
+                push=False,
+                remote="origin",
+                branch="auto",
+                target="modelscope",
+            )
+            self.assertTrue(res_commit["committed"])
+            self.assertFalse(res_commit["pushed"])
+            self.assertEqual(res_commit["branch"], "master")
+
+            # Re-run with push=True on already-clean working tree -> still pushes HEAD to master!
+            res_push = sync_mod.commit_and_push(
+                dest,
+                message="test sync",
+                push=True,
+                remote="origin",
+                branch="auto",
+                target="modelscope",
+            )
+            self.assertFalse(res_push["committed"])
+            self.assertTrue(res_push["pushed"])
+            self.assertEqual(res_push["branch"], "master")
+            remote_head = subprocess.run(
+                ["git", "--git-dir", str(bare), "rev-parse", "--short", "refs/heads/master"],
+                check=True,
+                text=True,
+                capture_output=True,
+            ).stdout.strip()
+            self.assertEqual(remote_head, res_push["commit"])
+
+            # Non-git directory returns friendly error guiding --hf-repo or git clone
+            non_git = tmp / "plain-dir"
+            non_git.mkdir()
+            with self.assertRaises(RuntimeError) as ctx:
+                sync_mod.commit_and_push(
+                    non_git,
+                    message="test",
+                    push=True,
+                    remote="origin",
+                    branch="auto",
+                    target="hf",
+                )
+            self.assertIn("--hf-repo", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
+

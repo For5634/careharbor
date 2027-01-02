@@ -207,6 +207,29 @@ class PlaywrightBrowserE2ETests(unittest.TestCase):
                 timeout=10_000,
             )
 
+            # 4c. Assistant bubble uses safe structured Markdown container (.markdown-body) without raw HTML injection
+            self.assertGreaterEqual(page.locator("#messages .message.assistant .markdown-body").count(), 2)
+
+            # 4d. Student Change Password modal updates token and revokes previous token
+            token_before_pw = page.evaluate("() => JSON.parse(sessionStorage.getItem('careharbor.auth') || '{}').token || ''")
+            page.click("#changePasswordBtn")
+            page.locator("#passwordDialog").wait_for(state="visible", timeout=5_000)
+            page.fill("#currentPasswordInput", "student123")
+            page.fill("#newPasswordInput", "StudentNewPass123!")
+            page.fill("#confirmPasswordInput", "StudentNewPass123!")
+            page.click("#submitPasswordBtn")
+            page.locator("#passwordDialog").wait_for(state="hidden", timeout=8_000)
+            token_after_pw = page.evaluate("() => JSON.parse(sessionStorage.getItem('careharbor.auth') || '{}').token || ''")
+            self.assertTrue(token_after_pw)
+            self.assertNotEqual(token_before_pw, token_after_pw)
+            old_pw_check = httpx.get(
+                f"{self._base_url}/api/profile",
+                headers={"Authorization": f"Bearer {token_before_pw}"},
+                timeout=5.0,
+                trust_env=False,
+            )
+            self.assertEqual(old_pw_check.status_code, 401)
+
             # 5. Stop Generation button cleanly aborts an in-flight stream via browser AbortController
             held_routes = []
             page.route("**/api/chat/stream", lambda route: held_routes.append(route))
@@ -259,7 +282,7 @@ class PlaywrightBrowserE2ETests(unittest.TestCase):
             self.assertGreaterEqual(int(page.locator("#metricExcel").inner_text().strip()), 1)
             self.assertGreaterEqual(int(page.locator("#metricAlerts").inner_text().strip()), 1)
 
-            # 8. Tab 1 (Cases & Reports): Acknowledge case, add counselor note, download Excel, inspect conversation
+            # 8. Tab 1 (Cases & Reports): Acknowledge case, add counselor note, test triage filters + KPI stability, download Excel
             ack_btn = page.locator("#cases button", has_text="确认接手").first
             ack_btn.wait_for(state="visible", timeout=8_000)
             ack_btn.click()
@@ -276,6 +299,21 @@ class PlaywrightBrowserE2ETests(unittest.TestCase):
                 timeout=10_000,
             )
 
+            # Filter cases by status ACKNOWLEDGED + search, then reset
+            page.click('#caseStatusFilters button[data-value="ACKNOWLEDGED"]')
+            self.assertGreaterEqual(page.locator("#cases .case-card").count(), 1)
+            page.fill("#caseSearchInput", "不存在的个案关键字")
+            self.assertEqual(page.locator("#cases .case-card").count(), 0)
+            page.fill("#caseSearchInput", "")
+            page.click('#caseStatusFilters button[data-value="ALL"]')
+
+            # Verify filtering reports by LOW + refreshAdmin does NOT overwrite top KPI #metricHigh
+            page.click('#reportRiskFilters button[data-risk="LOW"]')
+            page.click("#refreshAdmin")
+            page.wait_for_timeout(400)
+            self.assertGreaterEqual(int(page.locator("#metricHigh").inner_text().strip()), 1)
+            page.click('#reportRiskFilters button[data-risk="ALL"]')
+
             with page.expect_download(timeout=10_000) as dl_info:
                 page.click("#downloadExcel")
             download = dl_info.value
@@ -289,14 +327,15 @@ class PlaywrightBrowserE2ETests(unittest.TestCase):
                 timeout=10_000,
             )
 
-            # 9. Tab 2 (Agent Traces): Verify 5 agents, 7 skills, and PII diff inside Trace Inspector
+            # 9. Tab 2 (Agent Traces): Verify 5 agents, 7 skills, intent/override filters, telemetry strip, and PII diff
             page.click('button.tab-btn[data-tab="traces"]')
             page.locator("#tab-traces").wait_for(state="visible", timeout=5_000)
             self.assertGreaterEqual(page.locator("#agentCards > *").count(), 5)
             self.assertGreaterEqual(page.locator("#skillsGrid > *").count(), 7)
 
-            # Filter HIGH traces and inspect PII redaction diff
+            # Filter HIGH + RISK traces and inspect PII redaction diff + LLM/stream telemetry strip
             page.click('#traceRiskFilters button[data-risk="HIGH"]')
+            page.click('#traceIntentFilters button[data-value="RISK"]')
             page.locator("#traceList button.trace-item").first.click()
             page.wait_for_function(
                 "() => document.querySelector('#traceDetail').textContent.includes('[已脱敏]')",
@@ -305,14 +344,23 @@ class PlaywrightBrowserE2ETests(unittest.TestCase):
             trace_detail_text = page.locator("#traceDetail").inner_text()
             self.assertIn("13812345678", trace_detail_text)
             self.assertIn("[已脱敏]", trace_detail_text)
+            self.assertGreaterEqual(page.locator("#traceDetail .telemetry-strip .telemetry-chip").count(), 3)
+            self.assertIn("TTFT", trace_detail_text)
 
-            # 10. Tab 3 (Tool Outbox & Audit): Verify jobs & governance audits visible
+            # 10. Tab 3 (Tool Outbox & Audit): Verify jobs, status filters (ALL/SUCCESS/SIMULATED), & governance audits
             page.click('button.tab-btn[data-tab="tools"]')
             page.locator("#tab-tools").wait_for(state="visible", timeout=5_000)
-            jobs_text = page.locator("#toolJobs").inner_text()
-            self.assertIn("EXCEL_REPORT", jobs_text)
-            self.assertIn("CASE_CREATE", jobs_text)
-            self.assertIn("ALERT_SEND", jobs_text)
+            jobs_all = page.locator("#toolJobs").inner_text()
+            self.assertIn("EXCEL_REPORT", jobs_all)
+            self.assertIn("CASE_CREATE", jobs_all)
+            self.assertIn("ALERT_SEND", jobs_all)
+            page.click('#jobStatusFilters button[data-value="SUCCESS"]')
+            jobs_success = page.locator("#toolJobs").inner_text()
+            self.assertIn("EXCEL_REPORT", jobs_success)
+            self.assertIn("CASE_CREATE", jobs_success)
+            page.click('#jobStatusFilters button[data-value="SIMULATED"]')
+            self.assertIn("ALERT_SEND", page.locator("#toolJobs").inner_text())
+            page.click('#jobStatusFilters button[data-value="ALL"]')
             self.assertGreaterEqual(page.locator("#toolAudits .ops-card").count(), 1)
 
             # 11. Tab 4 (Knowledge Base): Verify telemetry cards & upload a new .txt file
@@ -327,6 +375,21 @@ class PlaywrightBrowserE2ETests(unittest.TestCase):
             page.wait_for_function(
                 "() => document.querySelector('#knowledgeUploadState').textContent.includes('e2e-counseling-faq.txt') || "
                 "document.querySelector('#knowledgeUploadState').textContent.includes('入库')",
+                timeout=10_000,
+            )
+
+            # 12. Tab 5 (Ops & Users): Verify live metrics grid & create a new counselor account
+            page.click('button.tab-btn[data-tab="ops"]')
+            page.locator("#tab-ops").wait_for(state="visible", timeout=5_000)
+            self.assertGreaterEqual(page.locator("#opsMetricsGrid > *").count(), 4)
+
+            page.fill("#newUserUsername", "counselor_e2e")
+            page.fill("#newUserDisplayName", "E2E 辅导员")
+            page.fill("#newUserPassword", "CounselorPass123!")
+            page.select_option("#newUserRole", "admin")
+            page.click("#createUserSubmit")
+            page.wait_for_function(
+                "() => document.querySelector('#usersList').textContent.includes('counselor_e2e')",
                 timeout=10_000,
             )
 

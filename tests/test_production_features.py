@@ -283,6 +283,245 @@ class ProductionFeaturesTests(unittest.TestCase):
         self.assertNotIn("SAFETY_OVERRIDE", guarded)
         self.assertIn("\n\n我可以继续和你讨论目前遇到的问题。", guarded)
 
+    def test_deterministic_agent_models_parsers_task_reopen_and_decide_guard(self):
+        from app.agents.events import AgentTask, CollaborationBlackboard, TaskStatus
+        from app.agents.registry import AgentCapability, AgentDecision, AgentProfile, AgentRegistry
+        from app.core.enums import IntentType
+        from app.services.agent_models import AgentModelRegistry
+        from app.services.ai import _compute_retry_delay, parse_intent_label
+        from app.services.assessment import _parse_assessment_json
+
+        # 1. Deterministic agent aliases default to 0.0 while ResponseAgent uses 0.35; explicit Settings override works
+        default_settings = Settings(_env_file=None, ai_provider="openai", openai_model="deepseek-chat")
+        reg = AgentModelRegistry(default_settings)
+        self.assertEqual(reg.profile_for("UnderstandingAgent").temperature, 0.0)
+        self.assertEqual(reg.profile_for("SafetyAgent").temperature, 0.0)
+        self.assertEqual(reg.profile_for("ContextAgent").temperature, 0.0)
+        self.assertEqual(reg.profile_for("ResponseAgent").temperature, 0.35)
+
+        override_settings = Settings(
+            _env_file=None,
+            ai_provider="openai",
+            agent_model_understanding_temperature=0.15,
+            agent_model_understanding_max_tokens=32,
+        )
+        reg_override = AgentModelRegistry(override_settings)
+        self.assertEqual(reg_override.profile_for("UnderstandingAgent").temperature, 0.15)
+        self.assertEqual(reg_override.profile_for("UnderstandingAgent").max_tokens, 32)
+
+        # 2. Word-boundary intent parser & raw_decode JSON assessment parser
+        self.assertEqual(parse_intent_label("Intent: CONSULT."), IntentType.CONSULT)
+        self.assertEqual(parse_intent_label("  risk  "), IntentType.RISK)
+        self.assertIsNone(parse_intent_label("unchatted"))
+
+        parsed = _parse_assessment_json(
+            'Result:\n{"emotion":"ANXIETY","emotionScore":2.1,"risk":"LOW","confidence":0.8,"summary":"stress"}\nExtra note: {not json}'
+        )
+        self.assertEqual(parsed["emotion"], "ANXIETY")
+        self.assertEqual(parsed["risk"], "LOW")
+
+        # 3. Retry-After header honoring & jitter bounds
+        self.assertEqual(_compute_retry_delay(0.5, 0, "2.5", jitter=True), 2.5)
+        self.assertEqual(_compute_retry_delay(0.5, 0, "99", jitter=True), 10.0)
+        jittered = _compute_retry_delay(1.0, 0, None, jitter=True)
+        self.assertTrue(0.85 <= jittered <= 1.15)
+
+        # 4. AgentTask.claim() after reopen() restores CLAIMED status even when agent was already in claimed_by
+        task = AgentTask(
+            id="t1",
+            title="understand",
+            required_capabilities=frozenset({AgentCapability.UNDERSTANDING.value}),
+        )
+        claimed = task.claim("UnderstandingAgent")
+        self.assertEqual(claimed.status, TaskStatus.CLAIMED)
+        reopened = claimed.reopen()
+        self.assertEqual(reopened.status, TaskStatus.OPEN)
+        reclaimed = reopened.claim("UnderstandingAgent")
+        self.assertEqual(reclaimed.status, TaskStatus.CLAIMED)
+
+        # 5. AgentRegistry.candidate_decisions_for() catches misbehaving decide() without crashing
+        class _BrokenAgent:
+            profile = AgentProfile(name="BrokenAgent", capabilities=frozenset({AgentCapability.UNDERSTANDING}))
+
+            def decide(self, task, board):
+                raise RuntimeError("boom in decide")
+
+            def act(self, task, board):
+                raise NotImplementedError
+
+        class _HealthyAgent:
+            profile = AgentProfile(name="HealthyAgent", capabilities=frozenset({AgentCapability.UNDERSTANDING}))
+
+            def decide(self, task, board):
+                return AgentDecision(claim=True, confidence=0.95, reason="ready")
+
+            def act(self, task, board):
+                raise NotImplementedError
+
+        registry = AgentRegistry([_BrokenAgent(), _HealthyAgent()])
+        board = CollaborationBlackboard(
+            turn_id="turn-1",
+            user_id=1,
+            session_id="s1",
+            user_input="hi",
+            model_input="hi",
+        )
+        eligible = registry.candidate_decisions_for(reopened, board)
+        self.assertEqual([c.agent.profile.name for c in eligible], ["HealthyAgent"])
+
+    def test_ai_client_json_mode_fallback_malformed_sse_and_telemetry_propagation(self):
+        import json as _json
+        import httpx
+        from app.models.entities import AgentRunTrace
+        from app.schemas.dtos import AiMessage
+        from app.services.agent_models import LlmTelemetryCollector
+        from app.services.ai import AiClient
+
+        settings = Settings(
+            _env_file=None,
+            ai_provider="openai",
+            openai_api_key="sk-test",
+            openai_base_url="https://api.example.test/v1",
+            openai_model="test-model",
+            ai_max_retries=0,
+        )
+        collector = LlmTelemetryCollector()
+        client = AiClient(settings, retry_backoff_seconds=0.0, agent_name="SafetyAgent", telemetry_sink=collector.record)
+
+        # 1. response_format 400 gracefully retries once without response_format
+        seen_payloads: list[dict] = []
+
+        def _fake_post(url, headers=None, json=None, timeout=None):
+            seen_payloads.append(dict(json))
+            req = httpx.Request("POST", url)
+            if len(seen_payloads) == 1:
+                return httpx.Response(400, json={"error": "response_format unsupported"}, request=req)
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"content": '{"emotion":"NORMAL","emotionScore":0,"risk":"LOW","confidence":0.9,"summary":"ok"}'}}],
+                    "usage": {"prompt_tokens": 18, "completion_tokens": 12, "total_tokens": 30},
+                },
+                request=req,
+            )
+
+        with patch("app.services.ai.httpx.post", side_effect=_fake_post):
+            out = client.complete([AiMessage(role="user", content="hello")], temperature=0.0, json_mode=True)
+        self.assertIn('"emotion":"NORMAL"', out)
+        self.assertIn("response_format", seen_payloads[0])
+        self.assertNotIn("response_format", seen_payloads[1])
+        self.assertEqual(seen_payloads[1]["temperature"], 0.0)
+        snaps = collector.snapshot()
+        self.assertEqual(len(snaps), 1)
+        self.assertEqual(snaps[0]["usage"]["total_tokens"], 30)
+        self.assertFalse(snaps[0]["usage"]["estimated"])
+
+        # 2. Streaming: stream_options 400 fallback + malformed SSE frame skipped cleanly
+        stream_payloads: list[dict] = []
+
+        class _FakeStreamResp:
+            def __init__(self, status_code: int, lines: list[str]):
+                self.status_code = status_code
+                self._lines = lines
+                self.headers = {}
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            def raise_for_status(self):
+                if self.status_code >= 400:
+                    req = httpx.Request("POST", "https://api.example.test/v1/chat/completions")
+                    raise httpx.HTTPStatusError("bad request", request=req, response=httpx.Response(self.status_code, request=req))
+
+            async def aiter_lines(self):
+                for line in self._lines:
+                    yield line
+
+        class _FakeAsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            def stream(self, method, url, headers=None, json=None):
+                stream_payloads.append(dict(json))
+                if len(stream_payloads) == 1:
+                    return _FakeStreamResp(400, [])
+                return _FakeStreamResp(
+                    200,
+                    [
+                        "data: {broken json frame",
+                        'data: {"choices":[{"delta":{"content":"你好"}}]}',
+                        'data: {"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":5,"total_tokens":25}}',
+                        "data: [DONE]",
+                    ],
+                )
+
+        async def _collect_stream():
+            return "".join([chunk async for chunk in client.stream([AiMessage(role="user", content="hi")])])
+
+        with patch("app.services.ai.httpx.AsyncClient", _FakeAsyncClient):
+            streamed = asyncio.run(_collect_stream())
+
+        self.assertEqual(streamed, "你好")
+        self.assertIn("stream_options", stream_payloads[0])
+        self.assertNotIn("stream_options", stream_payloads[1])
+        self.assertEqual(client.last_telemetry["usage"]["total_tokens"], 25)
+
+        # 3. End-to-end mock chat stream persists llm_telemetry + stream_telemetry into trace & metrics
+        mock_settings = Settings(
+            _env_file=None,
+            ai_provider="mock",
+            knowledge_vector_enabled=False,
+            tool_queue_enabled=True,
+        )
+        app, engine, factory = _build_test_app(mock_settings)
+        with factory() as db:
+            admin = UserAccount(username="adm", display_name="Admin", password_hash="x", roles_csv="ROLE_ADMIN,ROLE_USER")
+            stu = UserAccount(username="stu", display_name="Student", password_hash="x", roles_csv="ROLE_USER")
+            db.add_all([admin, stu])
+            db.commit()
+            h_admin = {"Authorization": "Bearer " + create_access_token(admin, mock_settings)}
+            h_stu = {"Authorization": "Bearer " + create_access_token(stu, mock_settings)}
+
+        with (
+            patch("app.api.routes.get_settings", return_value=mock_settings),
+            patch("app.core.security.get_settings", return_value=mock_settings),
+            patch.object(RedisShortTermMemoryStore, "_connect", return_value=None),
+            TestClient(app) as tc,
+        ):
+            res = tc.post("/api/chat/stream", headers=h_stu, json={"message": "最近考试压力很大睡不着"})
+            self.assertEqual(res.status_code, 200)
+            self.assertIn("event: done", res.text)
+
+            traces_resp = tc.get("/api/admin/agent-traces", headers=h_admin)
+            self.assertEqual(traces_resp.status_code, 200)
+            steps = traces_resp.json()[0]["agentSteps"]
+            kinds = {entry.get("kind") for entry in steps if isinstance(entry, dict)}
+            self.assertIn("llm_telemetry", kinds)
+            self.assertIn("stream_telemetry", kinds)
+            stream_entry = next(e for e in steps if isinstance(e, dict) and e.get("kind") == "stream_telemetry")
+            self.assertIn("harnessMs", stream_entry)
+            self.assertIn("ttftMs", stream_entry)
+            self.assertIn("totalMs", stream_entry)
+
+            prom = tc.get("/api/admin/metrics", headers=h_admin).text
+            self.assertIn("careharbor_llm_calls_total", prom)
+            self.assertIn("careharbor_llm_tokens_total", prom)
+            js_m = tc.get("/api/admin/metrics?format=json", headers=h_admin).json()
+            self.assertTrue(js_m["llmCalls"])
+            self.assertTrue(js_m["llmTokens"])
+
+        engine.dispose()
+
 
 if __name__ == "__main__":
     unittest.main()
+

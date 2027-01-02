@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CareHarbor 管理员端</title>
-  <link rel="stylesheet" href="/styles.css?v=careharbor-v2">
+  <link rel="stylesheet" href="/styles.css?v=careharbor-v3">
 </head>
 <body class="admin-page">
   <header class="topbar">
@@ -24,6 +24,7 @@
         <span>管理员端</span>
       </div>
       <button id="refreshAdmin" class="ghost" type="button">刷新</button>
+      <button id="changePasswordBtn" class="ghost" type="button">修改密码</button>
       <button id="switchAccount" class="dark-btn" type="button">退出</button>
     </div>
   </header>
@@ -73,6 +74,10 @@
         <span>RAG 知识库与检索状态</span>
         <em id="tabBadgeKnowledge" class="tab-badge">0</em>
       </button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="ops">
+        <span>账号与系统指标</span>
+        <em id="tabBadgeOps" class="tab-badge">0</em>
+      </button>
     </nav>
 
     <!-- Tab 1: Cases & Reports -->
@@ -99,6 +104,15 @@
                 <h2>风险个案闭环</h2>
               </div>
               <span id="casesSummary" class="hint">加载中...</span>
+            </div>
+            <div class="filter-row">
+              <div id="caseStatusFilters" class="filter-bar" role="group" aria-label="按个案状态筛选">
+                <button type="button" class="filter-pill active" data-value="ALL">全部状态</button>
+                <button type="button" class="filter-pill" data-value="OPEN">OPEN</button>
+                <button type="button" class="filter-pill" data-value="ALERT_SENT">ALERT_SENT</button>
+                <button type="button" class="filter-pill" data-value="ACKNOWLEDGED">ACKNOWLEDGED</button>
+              </div>
+              <input id="caseSearchInput" class="filter-search" type="search" placeholder="搜索个案 #ID / 摘要 / 负责人...">
             </div>
             <div id="cases" class="cases"></div>
           </section>
@@ -168,11 +182,21 @@
             <span id="tracesSummary" class="hint">0 条记录</span>
           </div>
           <div id="traceRiskFilters" class="filter-bar" role="group" aria-label="按风险等级筛选 Trace">
-            <button type="button" class="filter-pill active" data-risk="ALL">全部</button>
+            <button type="button" class="filter-pill active" data-risk="ALL">全部风险</button>
             <button type="button" class="filter-pill" data-risk="HIGH">HIGH</button>
             <button type="button" class="filter-pill" data-risk="MEDIUM">MEDIUM</button>
             <button type="button" class="filter-pill" data-risk="LOW">LOW</button>
           </div>
+          <div class="filter-row">
+            <div id="traceIntentFilters" class="filter-bar" role="group" aria-label="按意图筛选 Trace">
+              <button type="button" class="filter-pill active" data-value="ALL">全部意图</button>
+              <button type="button" class="filter-pill" data-value="CHAT">CHAT</button>
+              <button type="button" class="filter-pill" data-value="CONSULT">CONSULT</button>
+              <button type="button" class="filter-pill" data-value="RISK">RISK</button>
+            </div>
+            <button id="traceOverrideToggle" type="button" class="filter-pill" aria-pressed="false">仅看 SAFETY_OVERRIDE</button>
+          </div>
+          <input id="traceSearchInput" class="filter-search filter-search-full" type="search" placeholder="按用户名 / 原始输入 / Session ID 搜索 Trace...">
           <div id="traceList" class="trace-list"></div>
         </section>
 
@@ -187,7 +211,7 @@
           <div id="traceDetail" class="trace-detail">
             <div class="empty small">
               <strong>未选择 Trace</strong>
-              <p>点击左侧任意运行记录，可查看 PII 脱敏对比、黑板事件时间线、RAG 证据与心理评估 JSON。</p>
+              <p>点击左侧任意运行记录，可查看 LLM 耗时与 Token、PII 脱敏对比、黑板事件时间线、RAG 证据与心理评估 JSON。</p>
             </div>
           </div>
         </section>
@@ -216,6 +240,14 @@
             </div>
             <span id="jobsSummary" class="hint">0 个任务</span>
           </div>
+          <div id="jobStatusFilters" class="filter-bar" role="group" aria-label="按任务状态筛选">
+            <button type="button" class="filter-pill active" data-value="ALL">全部</button>
+            <button type="button" class="filter-pill" data-value="PENDING">PENDING</button>
+            <button type="button" class="filter-pill" data-value="RUNNING">RUNNING</button>
+            <button type="button" class="filter-pill" data-value="SUCCESS">SUCCESS</button>
+            <button type="button" class="filter-pill" data-value="SIMULATED">SIMULATED</button>
+            <button type="button" class="filter-pill" data-value="DEAD">DEAD</button>
+          </div>
           <div id="toolJobs" class="ops-list"></div>
         </section>
 
@@ -226,6 +258,13 @@
               <h2>工具策略审计（Tool Audits）</h2>
             </div>
             <span id="auditsSummary" class="hint">0 条审计</span>
+          </div>
+          <div id="auditStatusFilters" class="filter-bar" role="group" aria-label="按审计状态筛选">
+            <button type="button" class="filter-pill active" data-value="ALL">全部</button>
+            <button type="button" class="filter-pill" data-value="SUCCESS">SUCCESS</button>
+            <button type="button" class="filter-pill" data-value="SIMULATED">SIMULATED</button>
+            <button type="button" class="filter-pill" data-value="BLOCKED">BLOCKED</button>
+            <button type="button" class="filter-pill" data-value="FAILED">FAILED</button>
           </div>
           <div id="toolAudits" class="ops-list"></div>
         </section>
@@ -264,8 +303,103 @@
         <p id="knowledgeUploadState" class="hint">支持 PDF、Markdown、txt 文件（≤ 5 MiB）</p>
       </section>
     </section>
+
+    <!-- Tab 5: Users & System Metrics -->
+    <section id="tab-ops" class="tab-panel" role="tabpanel" hidden>
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <p class="panel-label">RUNTIME METRICS · PROMETHEUS</p>
+            <h2>系统实时指标（队列水位 · HTTP 延迟 · LLM Token）</h2>
+          </div>
+          <div class="toolbar-actions">
+            <span id="metricsState" class="hint">等待读取</span>
+            <button id="downloadPromMetrics" class="ghost btn-sm" type="button">下载 Prometheus 文本</button>
+          </div>
+        </div>
+        <div id="opsMetricsGrid" class="kv-grid"></div>
+        <div id="opsRouteMetrics" class="ops-list"></div>
+      </section>
+
+      <section class="admin-columns">
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <p class="panel-label">USER ACCOUNTS</p>
+              <h2>平台账号列表</h2>
+            </div>
+            <span id="usersSummary" class="hint">0 个账号</span>
+          </div>
+          <div id="usersList" class="ops-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <p class="panel-label">PROVISION ACCOUNT</p>
+              <h2>新建学生 / 辅导员账号</h2>
+            </div>
+            <span class="hint">密码使用 scrypt 加盐存储</span>
+          </div>
+          <form id="createUserForm" class="user-create-form">
+            <label class="field">
+              <span>登录用户名（仅字母/数字/._-）</span>
+              <input id="newUserUsername" type="text" required minlength="2" maxlength="64" placeholder="例如 counselor_wang">
+            </label>
+            <label class="field">
+              <span>显示姓名</span>
+              <input id="newUserDisplayName" type="text" required maxlength="128" placeholder="例如 王老师">
+            </label>
+            <label class="field">
+              <span>初始密码（至少 8 位，生产环境至少 12 位）</span>
+              <input id="newUserPassword" type="password" required minlength="8" autocomplete="new-password">
+            </label>
+            <label class="field">
+              <span>角色权限</span>
+              <select id="newUserRole">
+                <option value="student">学生账号（ROLE_USER）</option>
+                <option value="admin">辅导员 / 管理员（ROLE_ADMIN）</option>
+              </select>
+            </label>
+            <div class="modal-actions">
+              <button id="createUserSubmit" class="primary" type="submit">创建账号</button>
+            </div>
+            <p id="createUserState" class="hint" role="status"></p>
+          </form>
+        </section>
+      </section>
+    </section>
   </main>
 
-  <script src="/admin.js?v=careharbor-v2"></script>
+  <dialog id="passwordDialog" class="modal-dialog" aria-labelledby="passwordDialogTitle">
+    <form id="passwordForm" class="modal-form">
+      <div class="modal-head">
+        <div>
+          <p class="panel-label">ACCOUNT SECURITY</p>
+          <h2 id="passwordDialogTitle">修改登录密码</h2>
+        </div>
+        <button id="closePasswordDialog" class="ghost btn-sm" type="button">关闭</button>
+      </div>
+      <label class="field">
+        <span>当前密码</span>
+        <input id="currentPasswordInput" type="password" autocomplete="current-password" required>
+      </label>
+      <label class="field">
+        <span>新密码（至少 8 位，生产环境至少 12 位）</span>
+        <input id="newPasswordInput" type="password" autocomplete="new-password" minlength="8" required>
+      </label>
+      <label class="field">
+        <span>确认新密码</span>
+        <input id="confirmPasswordInput" type="password" autocomplete="new-password" minlength="8" required>
+      </label>
+      <p id="passwordStatus" class="hint" role="status"></p>
+      <div class="modal-actions">
+        <button id="cancelPasswordBtn" class="ghost" type="button">取消</button>
+        <button id="submitPasswordBtn" class="primary" type="submit">确认修改</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/admin.js?v=careharbor-v3"></script>
 </body>
 </html>

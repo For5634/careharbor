@@ -39,6 +39,21 @@ class AlembicMigrationTests(unittest.TestCase):
                 expected_tables = set(Base.metadata.tables.keys())
                 self.assertEqual(migrated_tables, expected_tables)
 
+                expected_composite_indexes = {
+                    "chat_sessions": {"ix_chat_sessions_user_updated"},
+                    "chat_messages": {"ix_chat_messages_session_id_id"},
+                    "psychological_reports": {"ix_psych_reports_risk_created", "ix_psych_reports_user_created"},
+                    "risk_cases": {"ix_risk_cases_status_updated"},
+                    "tool_jobs": {"ix_tool_jobs_status_run_after", "ix_tool_jobs_report_kind_status"},
+                    "agent_run_traces": {"ix_agent_traces_risk_created", "ix_agent_traces_intent_risk_created"},
+                }
+                for table_name, expected_names in expected_composite_indexes.items():
+                    present = {idx["name"] for idx in inspector.get_indexes(table_name)}
+                    self.assertTrue(
+                        expected_names.issubset(present),
+                        f"Missing composite indexes on {table_name}: {expected_names - present}",
+                    )
+
                 with engine.connect() as conn:
                     mc = MigrationContext.configure(
                         conn,
@@ -75,7 +90,20 @@ class AlembicMigrationTests(unittest.TestCase):
             finally:
                 engine.dispose()
 
-            # Verify downgrade removes every domain table cleanly
+            # Verify incremental downgrade to 0001 removes 0002 indexes while keeping tables intact
+            command.downgrade(cfg, "0001_initial_schema")
+            engine_mid = create_engine(db_url, connect_args={"check_same_thread": False})
+            try:
+                mid_insp = inspect(engine_mid)
+                self.assertEqual(set(mid_insp.get_table_names()) - {"alembic_version"}, set(Base.metadata.tables.keys()))
+                self.assertNotIn(
+                    "ix_tool_jobs_status_run_after",
+                    {idx["name"] for idx in mid_insp.get_indexes("tool_jobs")},
+                )
+            finally:
+                engine_mid.dispose()
+
+            # Verify full downgrade removes every domain table cleanly
             command.downgrade(cfg, "base")
             engine2 = create_engine(db_url, connect_args={"check_same_thread": False})
             try:
@@ -88,8 +116,13 @@ class AlembicMigrationTests(unittest.TestCase):
             command.upgrade(cfg, "head")
             engine3 = create_engine(db_url, connect_args={"check_same_thread": False})
             try:
-                migrated_again = set(inspect(engine3).get_table_names()) - {"alembic_version"}
+                insp3 = inspect(engine3)
+                migrated_again = set(insp3.get_table_names()) - {"alembic_version"}
                 self.assertEqual(migrated_again, set(Base.metadata.tables.keys()))
+                self.assertIn(
+                    "ix_agent_traces_intent_risk_created",
+                    {idx["name"] for idx in insp3.get_indexes("agent_run_traces")},
+                )
             finally:
                 engine3.dispose()
 

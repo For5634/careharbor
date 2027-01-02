@@ -8,8 +8,18 @@ const state = {
   reports: [],
   traces: [],
   cases: [],
+  jobs: [],
+  audits: [],
+  users: [],
   reportRiskFilter: "ALL",
+  caseStatusFilter: "ALL",
+  caseSearch: "",
   traceRiskFilter: "ALL",
+  traceIntentFilter: "ALL",
+  traceOverrideOnly: false,
+  traceSearch: "",
+  jobStatusFilter: "ALL",
+  auditStatusFilter: "ALL",
   caseNotes: new Map(),
   caseNoteSeq: new Map(),
   conversationSeq: 0,
@@ -24,6 +34,7 @@ const els = {
   modelState: document.querySelector("#modelState"),
   frameworkState: document.querySelector("#frameworkState"),
   activeAccount: document.querySelector("#activeAccount"),
+  changePasswordBtn: document.querySelector("#changePasswordBtn"),
   switchAccount: document.querySelector("#switchAccount"),
   refreshAdmin: document.querySelector("#refreshAdmin"),
   metricReports: document.querySelector("#metricReports"),
@@ -36,16 +47,20 @@ const els = {
   tabBadgeTraces: document.querySelector("#tabBadgeTraces"),
   tabBadgeTools: document.querySelector("#tabBadgeTools"),
   tabBadgeKnowledge: document.querySelector("#tabBadgeKnowledge"),
+  tabBadgeOps: document.querySelector("#tabBadgeOps"),
   tabButtons: Array.from(document.querySelectorAll(".tab-btn")),
   tabPanels: {
     cases: document.querySelector("#tab-cases"),
     traces: document.querySelector("#tab-traces"),
     tools: document.querySelector("#tab-tools"),
-    knowledge: document.querySelector("#tab-knowledge")
+    knowledge: document.querySelector("#tab-knowledge"),
+    ops: document.querySelector("#tab-ops")
   },
   downloadExcel: document.querySelector("#downloadExcel"),
   excelDownloadState: document.querySelector("#excelDownloadState"),
   casesSummary: document.querySelector("#casesSummary"),
+  caseStatusFilters: document.querySelector("#caseStatusFilters"),
+  caseSearchInput: document.querySelector("#caseSearchInput"),
   reportsSummary: document.querySelector("#reportsSummary"),
   reportRiskFilters: document.querySelector("#reportRiskFilters"),
   cases: document.querySelector("#cases"),
@@ -57,14 +72,19 @@ const els = {
   skillsGrid: document.querySelector("#skillsGrid"),
   tracesSummary: document.querySelector("#tracesSummary"),
   traceRiskFilters: document.querySelector("#traceRiskFilters"),
+  traceIntentFilters: document.querySelector("#traceIntentFilters"),
+  traceOverrideToggle: document.querySelector("#traceOverrideToggle"),
+  traceSearchInput: document.querySelector("#traceSearchInput"),
   traceList: document.querySelector("#traceList"),
   traceDetailMeta: document.querySelector("#traceDetailMeta"),
   traceDetail: document.querySelector("#traceDetail"),
   dlqActionState: document.querySelector("#dlqActionState"),
   deadLetters: document.querySelector("#deadLetters"),
   jobsSummary: document.querySelector("#jobsSummary"),
+  jobStatusFilters: document.querySelector("#jobStatusFilters"),
   toolJobs: document.querySelector("#toolJobs"),
   auditsSummary: document.querySelector("#auditsSummary"),
+  auditStatusFilters: document.querySelector("#auditStatusFilters"),
   toolAudits: document.querySelector("#toolAudits"),
   knowledgeState: document.querySelector("#knowledgeState"),
   knowledgeStatusGrid: document.querySelector("#knowledgeStatusGrid"),
@@ -72,7 +92,29 @@ const els = {
   knowledgeFile: document.querySelector("#knowledgeFile"),
   knowledgeUploadState: document.querySelector("#knowledgeUploadState"),
   rebuildVector: document.querySelector("#rebuildVector"),
-  backupVector: document.querySelector("#backupVector")
+  backupVector: document.querySelector("#backupVector"),
+  metricsState: document.querySelector("#metricsState"),
+  downloadPromMetrics: document.querySelector("#downloadPromMetrics"),
+  opsMetricsGrid: document.querySelector("#opsMetricsGrid"),
+  opsRouteMetrics: document.querySelector("#opsRouteMetrics"),
+  usersSummary: document.querySelector("#usersSummary"),
+  usersList: document.querySelector("#usersList"),
+  createUserForm: document.querySelector("#createUserForm"),
+  newUserUsername: document.querySelector("#newUserUsername"),
+  newUserDisplayName: document.querySelector("#newUserDisplayName"),
+  newUserPassword: document.querySelector("#newUserPassword"),
+  newUserRole: document.querySelector("#newUserRole"),
+  createUserSubmit: document.querySelector("#createUserSubmit"),
+  createUserState: document.querySelector("#createUserState"),
+  passwordDialog: document.querySelector("#passwordDialog"),
+  passwordForm: document.querySelector("#passwordForm"),
+  closePasswordDialog: document.querySelector("#closePasswordDialog"),
+  cancelPasswordBtn: document.querySelector("#cancelPasswordBtn"),
+  currentPasswordInput: document.querySelector("#currentPasswordInput"),
+  newPasswordInput: document.querySelector("#newPasswordInput"),
+  confirmPasswordInput: document.querySelector("#confirmPasswordInput"),
+  passwordStatus: document.querySelector("#passwordStatus"),
+  submitPasswordBtn: document.querySelector("#submitPasswordBtn")
 };
 
 function readAuth() {
@@ -81,6 +123,10 @@ function readAuth() {
   } catch {
     return null;
   }
+}
+
+function saveAuth(auth) {
+  sessionStorage.setItem(AUTH_KEY, JSON.stringify(auth));
 }
 
 function clearAuth() {
@@ -266,19 +312,12 @@ async function fetchJsonPanel(path) {
 }
 
 async function loadAdminDashboard() {
-  const reportQuery = state.reportRiskFilter !== "ALL"
-    ? `/api/admin/reports?limit=${ADMIN_PAGE_LIMIT}&riskLevel=${encodeURIComponent(state.reportRiskFilter)}`
-    : `/api/admin/reports?limit=${ADMIN_PAGE_LIMIT}`;
-  const traceQuery = state.traceRiskFilter !== "ALL"
-    ? `/api/admin/agent-traces?limit=${ADMIN_PAGE_LIMIT}&riskLevel=${encodeURIComponent(state.traceRiskFilter)}`
-    : `/api/admin/agent-traces?limit=${ADMIN_PAGE_LIMIT}`;
-
   const results = await Promise.allSettled([
-    fetchJsonPanel(reportQuery),
+    fetchJsonPanel(`/api/admin/reports?limit=${ADMIN_PAGE_LIMIT}`),
     fetchJsonPanel(`/api/admin/cases?limit=${ADMIN_PAGE_LIMIT}`),
     fetchJsonPanel(`/api/admin/excel-records?limit=${ADMIN_PAGE_LIMIT}`),
     fetchJsonPanel(`/api/admin/alerts?limit=${ADMIN_PAGE_LIMIT}`),
-    fetchJsonPanel(traceQuery),
+    fetchJsonPanel(`/api/admin/agent-traces?limit=${ADMIN_PAGE_LIMIT}`),
     fetchJsonPanel(`/api/admin/tool-jobs?limit=${ADMIN_PAGE_LIMIT}`),
     fetchJsonPanel(`/api/admin/tool-audits?limit=${ADMIN_PAGE_LIMIT}`),
     fetchJsonPanel(`/api/admin/dead-letters?limit=${ADMIN_PAGE_LIMIT}`)
@@ -291,13 +330,15 @@ async function loadAdminDashboard() {
   const excel = excelRes.status === "fulfilled" ? excelRes.value : [];
   const alerts = alertsRes.status === "fulfilled" ? alertsRes.value : [];
   const traces = tracesRes.status === "fulfilled" ? tracesRes.value : state.traces;
-  const jobs = jobsRes.status === "fulfilled" ? jobsRes.value : [];
-  const audits = auditsRes.status === "fulfilled" ? auditsRes.value : [];
+  const jobs = jobsRes.status === "fulfilled" ? jobsRes.value : state.jobs;
+  const audits = auditsRes.status === "fulfilled" ? auditsRes.value : state.audits;
   const deadLetters = dlqRes.status === "fulfilled" ? dlqRes.value : [];
 
   state.reports = reports;
   state.cases = cases;
   state.traces = traces;
+  state.jobs = jobs;
+  state.audits = audits;
 
   // Prune case note caches for cases no longer in the active list.
   const activeCaseIds = new Set(cases.map((item) => item.id));
@@ -308,6 +349,7 @@ async function loadAdminDashboard() {
     }
   }
 
+  // Top KPI cards always show unfiltered totals even when list filters are active.
   els.metricReports.textContent = reportsRes.status === "fulfilled" ? String(reports.length) : "-";
   els.metricHigh.textContent = reportsRes.status === "fulfilled" ? String(reports.filter((item) => item.riskLevel === "HIGH").length) : "-";
   els.metricCases.textContent = casesRes.status === "fulfilled" ? String(cases.length) : "-";
@@ -319,9 +361,15 @@ async function loadAdminDashboard() {
   els.tabBadgeTraces.textContent = String(traces.length);
   els.tabBadgeTools.textContent = deadLetters.length > 0 ? `${jobs.length} · DLQ ${deadLetters.length}` : String(jobs.length);
 
-  els.casesSummary.textContent = casesRes.status === "fulfilled" ? `${cases.length} 个个案` : `个案读取失败：${casesRes.reason?.message || "未知错误"}`;
-  els.jobsSummary.textContent = jobsRes.status === "fulfilled" ? `${jobs.length} 个任务` : `任务读取失败：${jobsRes.reason?.message || "未知错误"}`;
-  els.auditsSummary.textContent = auditsRes.status === "fulfilled" ? `${audits.length} 条审计` : `审计读取失败：${auditsRes.reason?.message || "未知错误"}`;
+  if (casesRes.status !== "fulfilled") {
+    els.casesSummary.textContent = `个案读取失败：${casesRes.reason?.message || "未知错误"}`;
+  }
+  if (jobsRes.status !== "fulfilled") {
+    els.jobsSummary.textContent = `任务读取失败：${jobsRes.reason?.message || "未知错误"}`;
+  }
+  if (auditsRes.status !== "fulfilled") {
+    els.auditsSummary.textContent = `审计读取失败：${auditsRes.reason?.message || "未知错误"}`;
+  }
 
   if (casesRes.status === "fulfilled") renderCases(cases);
   if (reportsRes.status === "fulfilled") renderReports(reports);
@@ -334,12 +382,28 @@ async function loadAdminDashboard() {
 /* ---------- Tab 1: Cases & Reports ---------- */
 
 function renderCases(cases) {
+  const statusFilter = state.caseStatusFilter;
+  const keyword = state.caseSearch.trim().toLowerCase();
+  const filtered = cases.filter((item) => {
+    if (statusFilter !== "ALL" && (item.status || "").toUpperCase() !== statusFilter) {
+      return false;
+    }
+    if (keyword) {
+      const hay = `#${item.id} 报告#${item.reportId} ${item.owner || ""} ${item.acknowledgedBy || ""} ${item.summary || ""} ${item.handoffSummary || ""}`.toLowerCase();
+      if (!hay.includes(keyword)) return false;
+    }
+    return true;
+  });
+  els.casesSummary.textContent =
+    statusFilter === "ALL" && !keyword
+      ? `${cases.length} 个个案`
+      : `筛选显示 ${filtered.length}/${cases.length} 个个案`;
   els.cases.innerHTML = "";
-  if (!cases.length) {
-    els.cases.innerHTML = `<div class="empty small"><strong>暂无个案</strong><p>中高风险报告会自动创建风险个案。</p></div>`;
+  if (!filtered.length) {
+    els.cases.innerHTML = `<div class="empty small"><strong>暂无匹配个案</strong><p>${cases.length ? "可清除状态筛选或搜索词查看全部个案。" : "中高风险报告会自动创建风险个案。"}</p></div>`;
     return;
   }
-  cases.forEach((item, index) => {
+  filtered.forEach((item, index) => {
     const card = document.createElement("article");
     card.className = `case-card risk-${(item.riskLevel || "low").toLowerCase()}`;
     card.dataset.caseId = String(item.id);
@@ -659,14 +723,37 @@ function traceHasSafetyOverride(trace) {
   return steps.some((step) => step.type === "SAFETY_OVERRIDE" || step.action === "SAFETY_OVERRIDE");
 }
 
+function traceTelemetrySummary(trace) {
+  const steps = trace.agentSteps || [];
+  const llm = steps.find((entry) => entry && entry.kind === "llm_telemetry") || null;
+  const stream = steps.find((entry) => entry && entry.kind === "stream_telemetry") || null;
+  return { llm, stream };
+}
+
 function renderTraces(traces) {
-  const filter = state.traceRiskFilter;
-  const filtered = filter === "ALL" ? traces : traces.filter((item) => (item.riskLevel || "").toUpperCase() === filter);
-  els.tracesSummary.textContent = filter === "ALL" ? `${traces.length} 条 Trace` : `筛选 ${filter}：${filtered.length}/${traces.length} 条`;
+  const riskFilter = state.traceRiskFilter;
+  const intentFilter = state.traceIntentFilter;
+  const overrideOnly = state.traceOverrideOnly;
+  const keyword = state.traceSearch.trim().toLowerCase();
+
+  const filtered = traces.filter((item) => {
+    if (riskFilter !== "ALL" && (item.riskLevel || "").toUpperCase() !== riskFilter) return false;
+    if (intentFilter !== "ALL" && (item.intent || "").toUpperCase() !== intentFilter) return false;
+    if (overrideOnly && !traceHasSafetyOverride(item)) return false;
+    if (keyword) {
+      const hay = `#${item.id} ${item.username || ""} ${item.sessionId || ""} ${item.originalInput || ""} ${item.sanitizedInput || ""}`.toLowerCase();
+      if (!hay.includes(keyword)) return false;
+    }
+    return true;
+  });
+  const isFiltered = riskFilter !== "ALL" || intentFilter !== "ALL" || overrideOnly || Boolean(keyword);
+  els.tracesSummary.textContent = isFiltered
+    ? `筛选显示 ${filtered.length}/${traces.length} 条`
+    : `${traces.length} 条 Trace`;
   els.traceList.innerHTML = "";
   if (!filtered.length) {
     els.traceList.innerHTML = `<div class="empty small"><strong>暂无匹配 Trace</strong><p>当前筛选条件下没有 Agent Trace 记录。</p></div>`;
-    els.traceDetail.innerHTML = `<div class="empty small"><strong>暂无回放数据</strong><p>可切换其他风险等级筛选或等待新对话产生。</p></div>`;
+    els.traceDetail.innerHTML = `<div class="empty small"><strong>暂无回放数据</strong><p>可清除筛选条件或等待新对话产生。</p></div>`;
     els.traceDetailMeta.textContent = "无记录";
     return;
   }
@@ -693,6 +780,10 @@ function renderTraces(traces) {
     );
     if (traceHasSafetyOverride(trace)) {
       badges.append(makeBadge("SAFETY_OVERRIDE", "danger"));
+    }
+    const { stream } = traceTelemetrySummary(trace);
+    if (stream && typeof stream.ttftMs === "number") {
+      badges.append(makeBadge(`TTFT ${stream.ttftMs}ms`, "neutral"));
     }
     const ts = document.createElement("span");
     ts.textContent = displayTime(trace.createdAt);
@@ -735,6 +826,34 @@ function renderTraceDetail(trace) {
     alert.className = "override-banner";
     alert.textContent = "本轮已触发 SAFETY_OVERRIDE：安全底线强制接管并升级至高风险应急处置。";
     els.traceDetail.append(alert);
+  }
+
+  // 0. LLM & Stream Telemetry strip (when available)
+  const { llm, stream } = traceTelemetrySummary(trace);
+  if (llm || stream) {
+    const strip = document.createElement("div");
+    strip.className = "telemetry-strip";
+    const addChip = (label, value) => {
+      const chip = document.createElement("span");
+      chip.className = "telemetry-chip";
+      const k = document.createElement("span");
+      k.textContent = label;
+      const v = document.createElement("strong");
+      v.textContent = String(value);
+      chip.append(k, v);
+      strip.append(chip);
+    };
+    if (stream) {
+      if (stream.harnessMs !== undefined) addChip("Harness", `${stream.harnessMs} ms`);
+      if (stream.ttftMs !== undefined) addChip("TTFT", `${stream.ttftMs} ms`);
+      if (stream.totalMs !== undefined) addChip("Total", `${stream.totalMs} ms`);
+    }
+    const streamTokens = stream?.streamCall?.totalTokens || 0;
+    const totalTokens = (llm?.totalTokens || 0) + streamTokens;
+    const totalCalls = (llm?.callCount || 0) + (stream?.streamCall ? 1 : 0);
+    if (totalCalls > 0) addChip("LLM 调用", `${totalCalls} 次`);
+    if (totalTokens > 0) addChip("Tokens", `${totalTokens}${llm?.estimated || stream?.streamCall?.estimated ? " (est)" : ""}`);
+    els.traceDetail.append(strip);
   }
 
   // 1. PII Comparison
@@ -967,12 +1086,18 @@ function renderDeadLetters(deadLetters) {
 }
 
 function renderToolJobs(jobs) {
+  const statusFilter = state.jobStatusFilter;
+  const filtered = statusFilter === "ALL"
+    ? jobs
+    : jobs.filter((job) => (job.status || "").toUpperCase() === statusFilter);
+  els.jobsSummary.textContent =
+    statusFilter === "ALL" ? `${jobs.length} 个任务` : `筛选 ${statusFilter}：${filtered.length}/${jobs.length} 个`;
   els.toolJobs.innerHTML = "";
-  if (!jobs.length) {
-    els.toolJobs.innerHTML = `<div class="empty small"><strong>暂无工具任务</strong><p>生成心理报告后，Excel 台账、建档与预警任务会进入 Outbox 队列。</p></div>`;
+  if (!filtered.length) {
+    els.toolJobs.innerHTML = `<div class="empty small"><strong>暂无匹配工具任务</strong><p>${jobs.length ? "可切换任务状态查看全部 Outbox 任务。" : "生成心理报告后，Excel 台账、建档与预警任务会进入 Outbox 队列。"}</p></div>`;
     return;
   }
-  for (const job of jobs) {
+  for (const job of filtered) {
     const card = document.createElement("article");
     card.className = "ops-card";
 
@@ -1007,12 +1132,21 @@ function renderToolJobs(jobs) {
 }
 
 function renderToolAudits(audits) {
+  const statusFilter = state.auditStatusFilter;
+  const filtered = statusFilter === "ALL"
+    ? audits
+    : audits.filter((audit) => {
+        if (statusFilter === "BLOCKED") return !audit.allowed || (audit.status || "").toUpperCase() === "BLOCKED";
+        return (audit.status || "").toUpperCase() === statusFilter;
+      });
+  els.auditsSummary.textContent =
+    statusFilter === "ALL" ? `${audits.length} 条审计` : `筛选 ${statusFilter}：${filtered.length}/${audits.length} 条`;
   els.toolAudits.innerHTML = "";
-  if (!audits.length) {
-    els.toolAudits.innerHTML = `<div class="empty small"><strong>暂无策略审计日志</strong><p>工具执行授权、拦截及死信重试都会在此留痕。</p></div>`;
+  if (!filtered.length) {
+    els.toolAudits.innerHTML = `<div class="empty small"><strong>暂无匹配策略审计</strong><p>${audits.length ? "可切换审计状态查看全部记录。" : "工具执行授权、拦截及死信重试都会在此留痕。"}</p></div>`;
     return;
   }
-  for (const audit of audits) {
+  for (const audit of filtered) {
     const card = document.createElement("article");
     card.className = audit.allowed ? "ops-card" : "ops-card ops-danger";
 
@@ -1169,6 +1303,255 @@ async function runKnowledgeAction(kind) {
   }
 }
 
+/* ---------- Tab 5: Users & System Metrics ---------- */
+
+async function loadOpsPanel() {
+  const [usersRes, metricsRes] = await Promise.allSettled([
+    fetchJsonPanel(`/api/admin/users?limit=${ADMIN_PAGE_LIMIT}`),
+    fetchJsonPanel("/api/admin/metrics?format=json")
+  ]);
+
+  if (usersRes.status === "fulfilled") {
+    state.users = usersRes.value;
+    if (els.tabBadgeOps) els.tabBadgeOps.textContent = String(state.users.length);
+    renderUsers(state.users);
+  } else if (els.usersSummary) {
+    els.usersSummary.textContent = `账号读取失败：${usersRes.reason?.message || "未知错误"}`;
+  }
+
+  if (metricsRes.status === "fulfilled") {
+    renderOpsMetrics(metricsRes.value);
+  } else if (els.metricsState) {
+    els.metricsState.textContent = `指标读取失败：${metricsRes.reason?.message || "未知错误"}`;
+  }
+}
+
+function renderOpsMetrics(snapshot) {
+  if (!els.opsMetricsGrid || !els.opsRouteMetrics) return;
+  const gauges = snapshot.gauges || {};
+  const streams = snapshot.chatStreams || {};
+  const llmCalls = snapshot.llmCalls || [];
+  const llmTokens = snapshot.llmTokens || [];
+  const llmLatency = snapshot.llmLatency || [];
+
+  const totalStreams = Object.values(streams).reduce((acc, v) => acc + Number(v || 0), 0);
+  const totalLlmCalls = llmCalls.reduce((acc, item) => acc + Number(item.count || 0), 0);
+  const totalLlmErrors = llmCalls
+    .filter((item) => item.status !== "ok")
+    .reduce((acc, item) => acc + Number(item.count || 0), 0);
+  const totalTokens = llmTokens.reduce((acc, item) => acc + Number(item.tokens || 0), 0);
+
+  if (els.metricsState) {
+    els.metricsState.textContent = `SSE 流 ${totalStreams} 次 · LLM 调用 ${totalLlmCalls} 次 · Tokens ${totalTokens}`;
+  }
+
+  els.opsMetricsGrid.innerHTML = "";
+  const cards = [
+    {
+      label: "Outbox 待执行 / 运行中",
+      value: `${gauges.tool_queue_pending ?? 0} PENDING · ${gauges.tool_queue_running ?? 0} RUNNING`,
+      tone: (gauges.tool_queue_pending || 0) > 10 ? "warn" : "ok"
+    },
+    {
+      label: "Outbox 死信 / DEAD 任务",
+      value: `${gauges.tool_dead_letters_total ?? 0} DLQ · ${gauges.tool_queue_dead ?? 0} DEAD`,
+      tone: (gauges.tool_dead_letters_total || 0) > 0 ? "danger" : "ok"
+    },
+    {
+      label: "对话流结果统计（SSE）",
+      value: Object.keys(streams).length
+        ? Object.entries(streams).map(([k, v]) => `${k}=${v}`).join(" · ")
+        : "尚无流式会话记录",
+      tone: (streams.error || 0) > 0 ? "warn" : "ok"
+    },
+    {
+      label: "LLM 调用 / Tokens / 异常",
+      value: `${totalLlmCalls} 次调用 · ${totalTokens} Tokens · ${totalLlmErrors} 异常`,
+      tone: totalLlmErrors > 0 ? "warn" : "neutral"
+    }
+  ];
+
+  for (const item of cards) {
+    const card = document.createElement("article");
+    card.className = `status-card tone-${item.tone}`;
+    const label = document.createElement("span");
+    label.className = "panel-label";
+    label.textContent = item.label;
+    const value = document.createElement("p");
+    value.textContent = item.value;
+    card.append(label, value);
+    els.opsMetricsGrid.append(card);
+  }
+
+  els.opsRouteMetrics.innerHTML = "";
+  const routeGroups = Object.entries(snapshot.httpLatencyByGroup || {});
+  if (!routeGroups.length && !llmLatency.length) {
+    els.opsRouteMetrics.innerHTML = `<div class="empty small"><strong>暂无延迟采样</strong><p>接口调用后这里会显示各路由分组平均延迟与 LLM 耗时。</p></div>`;
+    return;
+  }
+  for (const [group, stat] of routeGroups) {
+    const card = document.createElement("article");
+    card.className = "ops-card";
+    const head = document.createElement("div");
+    head.className = "case-head";
+    const left = document.createElement("div");
+    left.className = "inline-badges";
+    const name = document.createElement("strong");
+    name.textContent = group;
+    left.append(name, makeBadge(`${stat.count} req`, "neutral"), makeBadge(`avg ${stat.avgMs} ms`, stat.avgMs > 1500 ? "warn" : "ok"));
+    head.append(left);
+    card.append(head);
+    els.opsRouteMetrics.append(card);
+  }
+  for (const item of llmLatency) {
+    const card = document.createElement("article");
+    card.className = "ops-card";
+    const head = document.createElement("div");
+    head.className = "case-head";
+    const left = document.createElement("div");
+    left.className = "inline-badges";
+    const name = document.createElement("strong");
+    name.textContent = `LLM · ${item.provider} / ${item.model}`;
+    left.append(name, makeBadge(`${item.count} calls`, "neutral"), makeBadge(`avg ${item.avgMs} ms`, "ok"));
+    head.append(left);
+    card.append(head);
+    els.opsRouteMetrics.append(card);
+  }
+}
+
+async function downloadPrometheusMetrics() {
+  if (els.downloadPromMetrics) els.downloadPromMetrics.disabled = true;
+  try {
+    const response = await api("/api/admin/metrics");
+    const text = await response.text();
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "careharbor-metrics.prom";
+    document.body.append(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    if (els.metricsState) els.metricsState.textContent = `导出失败：${error.message}`;
+  } finally {
+    if (els.downloadPromMetrics) els.downloadPromMetrics.disabled = false;
+  }
+}
+
+function renderUsers(users) {
+  if (!els.usersList || !els.usersSummary) return;
+  els.usersSummary.textContent = `${users.length} 个账号`;
+  els.usersList.innerHTML = "";
+  if (!users.length) {
+    els.usersList.innerHTML = `<div class="empty small"><strong>暂无账号</strong><p>可在右侧新建学生或辅导员账号。</p></div>`;
+    return;
+  }
+  for (const user of users) {
+    const card = document.createElement("article");
+    card.className = "ops-card";
+    const head = document.createElement("div");
+    head.className = "case-head";
+    const left = document.createElement("div");
+    left.className = "inline-badges";
+    const name = document.createElement("strong");
+    name.textContent = `${user.displayName || user.username} (@${user.username})`;
+    left.append(name);
+    for (const role of user.roles || []) {
+      left.append(makeBadge(role, role === "ROLE_ADMIN" ? "warn" : "ok"));
+    }
+    const ts = document.createElement("span");
+    ts.textContent = displayTime(user.createdAt);
+    head.append(left, ts);
+    const meta = document.createElement("small");
+    meta.textContent = `账号 ID #${user.id}`;
+    card.append(head, meta);
+    els.usersList.append(card);
+  }
+}
+
+async function submitCreateUser(event) {
+  event.preventDefault();
+  const username = els.newUserUsername?.value.trim() || "";
+  const displayName = els.newUserDisplayName?.value.trim() || "";
+  const password = els.newUserPassword?.value || "";
+  const role = els.newUserRole?.value || "student";
+  if (els.createUserSubmit) els.createUserSubmit.disabled = true;
+  if (els.createUserState) els.createUserState.textContent = "正在创建账号...";
+  try {
+    const response = await api("/api/admin/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, displayName, password, role })
+    });
+    const created = await response.json();
+    els.createUserForm?.reset();
+    if (els.createUserState) {
+      els.createUserState.textContent = `账号 @${created.username}（${created.displayName}）创建成功。`;
+    }
+    await loadOpsPanel();
+  } catch (error) {
+    if (els.createUserState) els.createUserState.textContent = `创建失败：${error.message}`;
+  } finally {
+    if (els.createUserSubmit) els.createUserSubmit.disabled = false;
+  }
+}
+
+/* ---------- Password Change Dialog ---------- */
+
+function openPasswordDialog() {
+  if (!els.passwordDialog) return;
+  els.passwordForm?.reset();
+  if (els.passwordStatus) els.passwordStatus.textContent = "";
+  if (typeof els.passwordDialog.showModal === "function") {
+    els.passwordDialog.showModal();
+  } else {
+    els.passwordDialog.setAttribute("open", "");
+  }
+  els.currentPasswordInput?.focus();
+}
+
+function closePasswordModal() {
+  if (!els.passwordDialog) return;
+  if (typeof els.passwordDialog.close === "function") {
+    els.passwordDialog.close();
+  } else {
+    els.passwordDialog.removeAttribute("open");
+  }
+}
+
+async function submitPasswordChange(event) {
+  event.preventDefault();
+  const currentPassword = els.currentPasswordInput?.value || "";
+  const newPassword = els.newPasswordInput?.value || "";
+  const confirmPassword = els.confirmPasswordInput?.value || "";
+  if (newPassword !== confirmPassword) {
+    if (els.passwordStatus) els.passwordStatus.textContent = "两次输入的新密码不一致";
+    return;
+  }
+  if (els.submitPasswordBtn) els.submitPasswordBtn.disabled = true;
+  if (els.passwordStatus) els.passwordStatus.textContent = "正在更新密码...";
+  try {
+    const response = await api("/api/auth/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentPassword, newPassword })
+    });
+    const data = await response.json();
+    const existing = readAuth() || {};
+    if (data.accessToken) {
+      saveAuth({ ...existing, token: data.accessToken });
+    }
+    if (els.passwordStatus) els.passwordStatus.textContent = "密码已修改，旧登录令牌已自动吊销。";
+    setTimeout(() => closePasswordModal(), 800);
+  } catch (error) {
+    if (els.passwordStatus) els.passwordStatus.textContent = `修改失败：${error.message || "请检查输入"}`;
+  } finally {
+    if (els.submitPasswordBtn) els.submitPasswordBtn.disabled = false;
+  }
+}
+
 async function logout() {
   if (state.conversationController) state.conversationController.abort();
   const auth = readAuth();
@@ -1187,53 +1570,83 @@ async function logout() {
   window.location.assign("/");
 }
 
-function bindRiskFilterBar(container, onChange) {
+function bindFilterBar(container, attr, onChange) {
   if (!container) return;
   container.addEventListener("click", (event) => {
     const button = event.target.closest(".filter-pill");
     if (!button) return;
-    const risk = button.dataset.risk || "ALL";
+    const value = button.dataset[attr] || "ALL";
     for (const pill of container.querySelectorAll(".filter-pill")) {
       pill.classList.toggle("active", pill === button);
     }
-    onChange(risk);
+    onChange(value);
   });
 }
 
 for (const btn of els.tabButtons) {
-  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  btn.addEventListener("click", () => {
+    switchTab(btn.dataset.tab);
+    if (btn.dataset.tab === "ops") loadOpsPanel();
+  });
 }
-bindRiskFilterBar(els.reportRiskFilters, (risk) => {
+bindFilterBar(els.reportRiskFilters, "risk", (risk) => {
   state.reportRiskFilter = risk;
-  const query = risk === "ALL"
-    ? `/api/admin/reports?limit=${ADMIN_PAGE_LIMIT}`
-    : `/api/admin/reports?limit=${ADMIN_PAGE_LIMIT}&riskLevel=${encodeURIComponent(risk)}`;
-  fetchJsonPanel(query)
-    .then((reports) => {
-      if (state.reportRiskFilter !== risk) return;
-      state.reports = reports;
-      renderReports(reports);
-    })
-    .catch(() => renderReports(state.reports));
+  renderReports(state.reports);
 });
-bindRiskFilterBar(els.traceRiskFilters, (risk) => {
+bindFilterBar(els.caseStatusFilters, "value", (status) => {
+  state.caseStatusFilter = status;
+  renderCases(state.cases);
+});
+if (els.caseSearchInput) {
+  els.caseSearchInput.addEventListener("input", () => {
+    state.caseSearch = els.caseSearchInput.value || "";
+    renderCases(state.cases);
+  });
+}
+bindFilterBar(els.traceRiskFilters, "risk", (risk) => {
   state.traceRiskFilter = risk;
-  const query = risk === "ALL"
-    ? `/api/admin/agent-traces?limit=${ADMIN_PAGE_LIMIT}`
-    : `/api/admin/agent-traces?limit=${ADMIN_PAGE_LIMIT}&riskLevel=${encodeURIComponent(risk)}`;
-  fetchJsonPanel(query)
-    .then((traces) => {
-      if (state.traceRiskFilter !== risk) return;
-      state.traces = traces;
-      renderTraces(traces);
-    })
-    .catch(() => renderTraces(state.traces));
+  renderTraces(state.traces);
 });
+bindFilterBar(els.traceIntentFilters, "value", (intent) => {
+  state.traceIntentFilter = intent;
+  renderTraces(state.traces);
+});
+if (els.traceOverrideToggle) {
+  els.traceOverrideToggle.addEventListener("click", () => {
+    state.traceOverrideOnly = !state.traceOverrideOnly;
+    els.traceOverrideToggle.classList.toggle("active", state.traceOverrideOnly);
+    els.traceOverrideToggle.setAttribute("aria-pressed", String(state.traceOverrideOnly));
+    renderTraces(state.traces);
+  });
+}
+if (els.traceSearchInput) {
+  els.traceSearchInput.addEventListener("input", () => {
+    state.traceSearch = els.traceSearchInput.value || "";
+    renderTraces(state.traces);
+  });
+}
+bindFilterBar(els.jobStatusFilters, "value", (status) => {
+  state.jobStatusFilter = status;
+  renderToolJobs(state.jobs);
+});
+bindFilterBar(els.auditStatusFilters, "value", (status) => {
+  state.auditStatusFilter = status;
+  renderToolAudits(state.audits);
+});
+
+if (els.changePasswordBtn) els.changePasswordBtn.addEventListener("click", openPasswordDialog);
+if (els.closePasswordDialog) els.closePasswordDialog.addEventListener("click", closePasswordModal);
+if (els.cancelPasswordBtn) els.cancelPasswordBtn.addEventListener("click", closePasswordModal);
+if (els.passwordForm) els.passwordForm.addEventListener("submit", submitPasswordChange);
+if (els.createUserForm) els.createUserForm.addEventListener("submit", submitCreateUser);
+if (els.downloadPromMetrics) els.downloadPromMetrics.addEventListener("click", downloadPrometheusMetrics);
+
 els.switchAccount.addEventListener("click", logout);
 els.refreshAdmin.addEventListener("click", () => {
   loadAgentStatus();
   loadAdminDashboard();
   loadKnowledgeStatus();
+  loadOpsPanel();
 });
 els.downloadExcel.addEventListener("click", downloadExcelLedger);
 els.knowledgeUploadForm.addEventListener("submit", uploadKnowledgeFile);
@@ -1246,4 +1659,5 @@ loadProfile().then((profile) => {
   loadAgentStatus();
   loadAdminDashboard();
   loadKnowledgeStatus();
+  loadOpsPanel();
 });

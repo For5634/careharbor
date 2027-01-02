@@ -58,7 +58,7 @@ class AgentTask:
 
     def claim(self, agent_name: str) -> "AgentTask":
         if agent_name in self.claimed_by:
-            return self
+            return self if self.status == TaskStatus.CLAIMED else replace(self, status=TaskStatus.CLAIMED)
         return replace(self, status=TaskStatus.CLAIMED, claimed_by=(*self.claimed_by, agent_name))
 
     def reopen(self) -> "AgentTask":

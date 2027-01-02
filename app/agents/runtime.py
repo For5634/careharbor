@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import logging
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -9,12 +10,21 @@ from app.core.config import Settings
 from app.core.enums import IntentType, MessageRole, RiskLevel
 from app.models.entities import ChatMessage, ChatSession, UserAccount
 from app.schemas.dtos import AiMessage
-from app.services.agent_models import AgentModelRegistry
-from app.services.ai import AiClient, PromptTemplates, has_consult_signal, has_high_risk_signal
+from app.services.agent_models import AgentModelRegistry, LlmTelemetryCollector
+from app.services.ai import (
+    AiClient,
+    PromptTemplates,
+    complete_with_options,
+    has_consult_signal,
+    has_high_risk_signal,
+    parse_intent_label,
+)
 from app.services.assessment import PsychologicalAssessmentService, PsychologyAssessment, adjudicate, unavailable
 from app.services.knowledge import KnowledgeService, SearchResult
 from app.services.memory import RedisShortTermMemoryStore, compact_history_for_prompt, verified_history
 from app.services.skills import CareHarborSkillLibrary
+
+logger = logging.getLogger(__name__)
 
 
 GENERAL_TASK_WORDS = [
@@ -77,6 +87,7 @@ class AgentRunResult:
     knowledge_refused: bool = False
     knowledge_confidence: float | None = None
     knowledge_refusal_reason: str = ""
+    llm_telemetry: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def requires_report(self) -> bool:
@@ -89,13 +100,18 @@ class AgentRuntimeService:
     def __init__(self, db: Session, settings: Settings, memory: RedisShortTermMemoryStore | None = None):
         self.db = db
         self.settings = settings
-        self.model_registry = AgentModelRegistry(settings)
+        self.telemetry_collector = LlmTelemetryCollector()
+        self.model_registry = AgentModelRegistry(settings, telemetry_sink=self.telemetry_collector.record)
         self.ai = self.model_registry.client_for("ResponseAgent")
         self.knowledge = None
         self.memory = memory or RedisShortTermMemoryStore(settings)
         self.assessment = PsychologicalAssessmentService(self.model_registry.client_for("RiskGuardianAgent"))
 
     def run(self, user: UserAccount, session: ChatSession, original_input: str, model_input: str) -> AgentRunResult:
+        self.telemetry_collector = LlmTelemetryCollector()
+        self.model_registry.telemetry_sink = self.telemetry_collector.record
+        if hasattr(self.assessment, "ai") and hasattr(self.assessment.ai, "telemetry_sink"):
+            self.assessment.ai.telemetry_sink = self.telemetry_collector.record
         context = AgentContext(user=user, session=session, original_input=original_input, model_input=model_input)
         agents = [
             self.memory_agent,
@@ -132,6 +148,7 @@ class AgentRuntimeService:
             knowledge_refused=context.knowledge_refused,
             knowledge_confidence=context.knowledge_confidence,
             knowledge_refusal_reason=context.knowledge_refusal_reason,
+            llm_telemetry=self.telemetry_collector.snapshot(),
         )
 
     def memory_agent(self, step: int, context: AgentContext) -> bool:
@@ -247,26 +264,34 @@ class AgentRuntimeService:
             return IntentType.CHAT
         try:
             client = self.model_registry.client_for("IntentAgent")
-            label = client.complete(PromptTemplates.intent_prompt(history, text)).upper()
-            if label.strip() == "RISK":
-                return IntentType.RISK
-            if label.strip() == "CONSULT":
-                return IntentType.CONSULT
-            if label.strip() == "CHAT":
-                return IntentType.CHAT
-        except Exception:
-            pass
+            raw_label = complete_with_options(
+                client,
+                PromptTemplates.intent_prompt(history, text),
+                temperature=0.0,
+                max_tokens=16,
+            )
+            parsed = parse_intent_label(raw_label)
+            if parsed is not None:
+                return parsed
+        except Exception as exc:
+            logger.warning("SupervisorAgent intent classification fallback (%s): %s", type(exc).__name__, exc)
         return IntentType.CONSULT if has_consult_signal(lowered) else IntentType.CHAT
 
     def _rewrite_query(self, context: AgentContext) -> str:
         try:
             client = self.model_registry.client_for("KnowledgeAgent")
-            query = client.complete([
-                AiMessage(role="system", content="你是 CareHarbor 的 KnowledgeAgent。把学生输入改写成适合检索校园心理知识库的中文查询词，只输出查询词。"),
-                AiMessage(role="user", content=f"记忆摘要：\n{context.memory_brief}\n\n当前输入：\n{context.model_input}"),
-            ]).strip()
+            query = complete_with_options(
+                client,
+                [
+                    AiMessage(role="system", content="你是 CareHarbor 的 KnowledgeAgent。把学生输入改写成适合检索校园心理知识库的中文查询词，只输出查询词。"),
+                    AiMessage(role="user", content=f"记忆摘要：\n{context.memory_brief}\n\n当前输入：\n{context.model_input}"),
+                ],
+                temperature=0.0,
+                max_tokens=64,
+            ).strip()
             return query[:120] if query != context.model_input else ""
-        except Exception:
+        except Exception as exc:
+            logger.warning("KnowledgeAgent query rewrite fallback (%s): %s", type(exc).__name__, exc)
             return ""
 
     def _bounded_model_history(self, history: list[AiMessage]) -> list[AiMessage]:

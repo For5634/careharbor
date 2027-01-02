@@ -15,6 +15,7 @@ const els = {
   serviceState: document.querySelector("#serviceState"),
   modelState: document.querySelector("#modelState"),
   activeAccount: document.querySelector("#activeAccount"),
+  changePasswordBtn: document.querySelector("#changePasswordBtn"),
   switchAccount: document.querySelector("#switchAccount"),
   sessionList: document.querySelector("#sessionList"),
   messages: document.querySelector("#messages"),
@@ -23,7 +24,16 @@ const els = {
   sendButton: document.querySelector("#sendButton"),
   stopButton: document.querySelector("#stopButton"),
   newSession: document.querySelector("#newSession"),
-  sessionBadge: document.querySelector("#sessionBadge")
+  sessionBadge: document.querySelector("#sessionBadge"),
+  passwordDialog: document.querySelector("#passwordDialog"),
+  passwordForm: document.querySelector("#passwordForm"),
+  closePasswordDialog: document.querySelector("#closePasswordDialog"),
+  cancelPasswordBtn: document.querySelector("#cancelPasswordBtn"),
+  currentPasswordInput: document.querySelector("#currentPasswordInput"),
+  newPasswordInput: document.querySelector("#newPasswordInput"),
+  confirmPasswordInput: document.querySelector("#confirmPasswordInput"),
+  passwordStatus: document.querySelector("#passwordStatus"),
+  submitPasswordBtn: document.querySelector("#submitPasswordBtn")
 };
 
 function readAuth() {
@@ -32,6 +42,10 @@ function readAuth() {
   } catch {
     return null;
   }
+}
+
+function saveAuth(auth) {
+  sessionStorage.setItem(AUTH_KEY, JSON.stringify(auth));
 }
 
 function clearAuth() {
@@ -67,7 +81,14 @@ async function api(path, options = {}) {
   const response = await fetch(path, { ...options, headers });
   if (!response.ok) {
     if (response.status === 401) logout();
-    throw Object.assign(new Error("请求未完成"), { status: response.status });
+    let detail = "";
+    try {
+      const data = await response.json();
+      detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data);
+    } catch {
+      detail = await response.text();
+    }
+    throw Object.assign(new Error(detail || "请求未完成"), { status: response.status });
   }
   return response;
 }
@@ -212,6 +233,157 @@ function clearWelcome() {
   if (empty) empty.remove();
 }
 
+function isNearBottom(container) {
+  return container.scrollHeight - container.scrollTop - container.clientHeight <= 84;
+}
+
+function appendInlineMarkdown(parent, text) {
+  const tokenRe = /(\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*([^*]+)\*)/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parent.append(document.createTextNode(text.slice(lastIndex, match.index)));
+    }
+    if (match[2] !== undefined) {
+      const strong = document.createElement("strong");
+      strong.textContent = match[2];
+      parent.append(strong);
+    } else if (match[3] !== undefined) {
+      const code = document.createElement("code");
+      code.className = "md-inline-code";
+      code.textContent = match[3];
+      parent.append(code);
+    } else if (match[4] !== undefined && match[5] !== undefined) {
+      const link = document.createElement("a");
+      link.textContent = match[4];
+      link.href = match[5];
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.className = "md-link";
+      parent.append(link);
+    } else if (match[6] !== undefined) {
+      const em = document.createElement("em");
+      em.textContent = match[6];
+      parent.append(em);
+    }
+    lastIndex = tokenRe.lastIndex;
+  }
+  if (lastIndex < text.length) {
+    parent.append(document.createTextNode(text.slice(lastIndex)));
+  }
+}
+
+function renderAssistantMarkdown(container, content) {
+  container.replaceChildren();
+  const text = String(content || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  if (!text) return;
+
+  const lines = text.split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Fenced code block
+    if (line.trimStart().startsWith("```")) {
+      const codeLines = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trimStart().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      const pre = document.createElement("pre");
+      pre.className = "md-code";
+      const code = document.createElement("code");
+      code.textContent = codeLines.join("\n");
+      pre.append(code);
+      container.append(pre);
+      continue;
+    }
+
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+
+    // Headings (# / ## / ###)
+    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      const h = document.createElement(headingMatch[1].length <= 2 ? "h3" : "h4");
+      h.className = "md-heading";
+      appendInlineMarkdown(h, headingMatch[2].trim());
+      container.append(h);
+      i += 1;
+      continue;
+    }
+
+    // Blockquote
+    if (/^\s*>\s?/.test(line)) {
+      const quoteLines = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        quoteLines.push(lines[i].replace(/^\s*>\s?/, ""));
+        i += 1;
+      }
+      const bq = document.createElement("blockquote");
+      bq.className = "md-quote";
+      appendInlineMarkdown(bq, quoteLines.join("\n"));
+      container.append(bq);
+      continue;
+    }
+
+    // Unordered list
+    if (/^\s*[-*•]\s+/.test(line)) {
+      const ul = document.createElement("ul");
+      ul.className = "md-list";
+      while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+        const li = document.createElement("li");
+        appendInlineMarkdown(li, lines[i].replace(/^\s*[-*•]\s+/, ""));
+        ul.append(li);
+        i += 1;
+      }
+      container.append(ul);
+      continue;
+    }
+
+    // Ordered list
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      const ol = document.createElement("ol");
+      ol.className = "md-list";
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+        const li = document.createElement("li");
+        appendInlineMarkdown(li, lines[i].replace(/^\s*\d+[.)]\s+/, ""));
+        ol.append(li);
+        i += 1;
+      }
+      container.append(ol);
+      continue;
+    }
+
+    // Paragraph lines until blank line or structural marker
+    const paraLines = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !lines[i].trimStart().startsWith("```") &&
+      !/^(#{1,4})\s+/.test(lines[i]) &&
+      !/^\s*>\s?/.test(lines[i]) &&
+      !/^\s*[-*•]\s+/.test(lines[i]) &&
+      !/^\s*\d+[.)]\s+/.test(lines[i])
+    ) {
+      paraLines.push(lines[i]);
+      i += 1;
+    }
+    const p = document.createElement("p");
+    p.className = "md-p";
+    paraLines.forEach((pLine, idx) => {
+      if (idx > 0) p.append(document.createElement("br"));
+      appendInlineMarkdown(p, pLine);
+    });
+    container.append(p);
+  }
+}
+
 function addMessage(role, content) {
   clearWelcome();
   const row = document.createElement("article");
@@ -221,7 +393,12 @@ function addMessage(role, content) {
     <div class="bubble"></div>
   `;
   const bubble = row.querySelector(".bubble");
-  bubble.textContent = content;
+  if (role === "assistant") {
+    bubble.classList.add("markdown-body");
+    renderAssistantMarkdown(bubble, content);
+  } else {
+    bubble.textContent = content;
+  }
   els.messages.append(row);
   els.messages.scrollTop = els.messages.scrollHeight;
   return { row, bubble };
@@ -286,19 +463,35 @@ async function sendMessage(event) {
   let raw = "";
   let streamFailed = false;
   let completed = false;
+  let renderPending = false;
+
+  const flushRender = () => {
+    renderPending = false;
+    const stickBottom = isNearBottom(els.messages);
+    renderAssistantMarkdown(assistant, raw);
+    if (stickBottom) {
+      els.messages.scrollTop = els.messages.scrollHeight;
+    }
+  };
+
+  const scheduleRender = () => {
+    if (renderPending) return;
+    renderPending = true;
+    requestAnimationFrame(flushRender);
+  };
 
   const handleEvent = (eventData) => {
     if (eventData.type === "done") completed = true;
     if (eventData.type === "meta" && eventData.sessionId) setActiveSession(eventData.sessionId);
     if (eventData.type === "token") {
       raw += eventData.content || "";
-      assistant.textContent = raw;
-      els.messages.scrollTop = els.messages.scrollHeight;
+      scheduleRender();
     }
     if (eventData.type === "error") {
       streamFailed = true;
       const errText = eventData.message || "本轮服务异常，请稍后重试。";
-      assistant.textContent = raw ? `${raw}\n\n[提示：${errText}]` : errText;
+      raw = raw ? `${raw}\n\n[提示：${errText}]` : errText;
+      flushRender();
       setPill(els.sessionBadge, "ERROR", "danger");
     }
   };
@@ -323,11 +516,13 @@ async function sendMessage(event) {
       buffer += decoder.decode(value, { stream: true });
       buffer = parseSse(buffer, handleEvent, false);
     }
+    flushRender();
     if (!streamFailed) setPill(els.sessionBadge, completed ? "DONE" : "连接中断", completed ? "ok" : "danger");
     loadSessions({ restoreActive: false });
   } catch (error) {
     if (error.name === "AbortError") {
-      if (!raw) assistant.textContent = "已停止本次生成。";
+      if (!raw) raw = "已停止本次生成。";
+      flushRender();
       setPill(els.sessionBadge, "已停止", "warn");
     } else if (error.status === 422) {
       userEntry.row.remove();
@@ -336,7 +531,8 @@ async function sendMessage(event) {
       setPill(els.sessionBadge, "消息格式有误，请修改后重试", "danger");
     } else {
       const fallback = "连接中断，请稍后重试。";
-      assistant.textContent = raw ? `${raw}\n\n[提示：${fallback}]` : fallback;
+      raw = raw ? `${raw}\n\n[提示：${fallback}]` : fallback;
+      flushRender();
       setPill(els.sessionBadge, "ERROR", "danger");
     }
   } finally {
@@ -358,6 +554,58 @@ function resetSession() {
   setActiveSession(null);
   els.messages.innerHTML = `<div class="empty"><strong>新会话已开始</strong><p>你可以继续输入新的问题。</p></div>`;
   setPill(els.sessionBadge, "READY");
+}
+
+function openPasswordDialog() {
+  if (!els.passwordDialog) return;
+  els.passwordForm?.reset();
+  if (els.passwordStatus) els.passwordStatus.textContent = "";
+  if (typeof els.passwordDialog.showModal === "function") {
+    els.passwordDialog.showModal();
+  } else {
+    els.passwordDialog.setAttribute("open", "");
+  }
+  els.currentPasswordInput?.focus();
+}
+
+function closePasswordModal() {
+  if (!els.passwordDialog) return;
+  if (typeof els.passwordDialog.close === "function") {
+    els.passwordDialog.close();
+  } else {
+    els.passwordDialog.removeAttribute("open");
+  }
+}
+
+async function submitPasswordChange(event) {
+  event.preventDefault();
+  const currentPassword = els.currentPasswordInput?.value || "";
+  const newPassword = els.newPasswordInput?.value || "";
+  const confirmPassword = els.confirmPasswordInput?.value || "";
+  if (newPassword !== confirmPassword) {
+    if (els.passwordStatus) els.passwordStatus.textContent = "两次输入的新密码不一致";
+    return;
+  }
+  if (els.submitPasswordBtn) els.submitPasswordBtn.disabled = true;
+  if (els.passwordStatus) els.passwordStatus.textContent = "正在更新密码...";
+  try {
+    const response = await api("/api/auth/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentPassword, newPassword })
+    });
+    const data = await response.json();
+    const existing = readAuth() || {};
+    if (data.accessToken) {
+      saveAuth({ ...existing, token: data.accessToken });
+    }
+    if (els.passwordStatus) els.passwordStatus.textContent = "密码已修改，旧登录令牌已自动吊销。";
+    setTimeout(() => closePasswordModal(), 800);
+  } catch (error) {
+    if (els.passwordStatus) els.passwordStatus.textContent = `修改失败：${error.message || "请检查输入"}`;
+  } finally {
+    if (els.submitPasswordBtn) els.submitPasswordBtn.disabled = false;
+  }
 }
 
 async function logout() {
@@ -403,6 +651,10 @@ els.messageInput.addEventListener("keydown", (event) => {
 });
 if (els.stopButton) els.stopButton.addEventListener("click", stopGeneration);
 els.newSession.addEventListener("click", resetSession);
+if (els.changePasswordBtn) els.changePasswordBtn.addEventListener("click", openPasswordDialog);
+if (els.closePasswordDialog) els.closePasswordDialog.addEventListener("click", closePasswordModal);
+if (els.cancelPasswordBtn) els.cancelPasswordBtn.addEventListener("click", closePasswordModal);
+if (els.passwordForm) els.passwordForm.addEventListener("submit", submitPasswordChange);
 els.switchAccount.addEventListener("click", logout);
 
 checkHealth();

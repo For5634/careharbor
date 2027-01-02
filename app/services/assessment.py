@@ -1,13 +1,22 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 from dataclasses import dataclass
 
 from app.core.enums import EmotionLabel, IntentType, RiskLevel
 from app.schemas.dtos import AiMessage
-from app.services.ai import AiClient, PromptTemplates, has_consult_signal, has_high_risk_signal
+from app.services.ai import (
+    AiClient,
+    PromptTemplates,
+    complete_with_options,
+    has_consult_signal,
+    has_high_risk_signal,
+)
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -32,7 +41,12 @@ class PsychologicalAssessmentService:
         if has_high_risk_signal(text) or (escalation and distress):
             return emergency("明确风险或跨轮升级信号")
         try:
-            raw = self.ai.complete(PromptTemplates.psychology_prompt(history, text))
+            raw = complete_with_options(
+                self.ai,
+                PromptTemplates.psychology_prompt(history, text),
+                temperature=0.0,
+                json_mode=True,
+            )
             data = _parse_assessment_json(raw)
             if not isinstance(data, dict):
                 raise ValueError("assessment object required")
@@ -51,7 +65,8 @@ class PsychologicalAssessmentService:
                 raise ValueError("invalid assessment fields")
             risk = max(risk, risk_from_score(max(score, score_for_emotion(emotion))), key=risk_order)
             return PsychologyAssessment(emotion, score, risk, confidence, summary[:500])
-        except Exception:
+        except Exception as exc:
+            logger.warning("Psychological assessment fallback to unavailable (%s): %s", type(exc).__name__, exc)
             return unavailable(text)
 
 
@@ -65,12 +80,19 @@ def _parse_assessment_json(raw: str) -> dict:
             return parsed
     except json.JSONDecodeError:
         pass
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start != -1 and end > start:
-        parsed = json.loads(cleaned[start:end + 1])
-        if isinstance(parsed, dict):
-            return parsed
+    decoder = json.JSONDecoder()
+    idx = 0
+    while True:
+        start = cleaned.find("{", idx)
+        if start == -1:
+            break
+        try:
+            parsed, _ = decoder.raw_decode(cleaned, start)
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+        idx = start + 1
     raise ValueError("assessment JSON object not found")
 
 

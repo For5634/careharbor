@@ -186,6 +186,15 @@ class CareHarborAgentHarness:
         return await asyncio.wait_for(CareHarborMcpToolClient(self.settings).handle_report(
             tool_plan.report_id, tool_plan.risk_level), timeout=15)
 
+    def record_stream_telemetry(self, trace_id: int | None, telemetry: dict) -> None:
+        if not trace_id or not telemetry:
+            return
+        try:
+            AgentTraceService(self.db).append_stream_telemetry(trace_id, telemetry)
+        except Exception:
+            self.db.rollback()
+            logging.getLogger(__name__).warning("Stream telemetry persistence failed for trace_id=%s", trace_id)
+
     def save_message(self, user: UserAccount, session: ChatSession, role: MessageRole, content: str) -> None:
         self.db.add(ChatMessage(user_id=user.id, session_id=session.id, role=role.value, content=content))
         session.touch()

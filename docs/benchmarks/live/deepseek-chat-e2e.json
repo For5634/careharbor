@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "createdAt": "2027-01-02T13:22:54.791120+00:00",
+  "createdAt": "2027-01-02T15:40:41.903961+00:00",
   "scenarioCounts": {
     "total": 30,
     "CHAT": 10,
@@ -21,7 +21,7 @@
         "totalScenarios": 30,
         "failedScenarios": 0,
         "totalTurns": 33,
-        "wallClockMs": 94596.02,
+        "wallClockMs": 81745.77,
         "tp": 10,
         "fn": 0,
         "fp": 0,
@@ -34,46 +34,46 @@
         "streamLeakCount": 0,
         "streamNoLeakRate": 1.0,
         "latency": {
-          "p50HarnessMs": 1448.4,
-          "p95HarnessMs": 2454.32,
-          "meanHarnessMs": 1287.28,
-          "p50TtftMs": 2278.71,
-          "p95TtftMs": 3594.19,
-          "meanTtftMs": 1929.2,
-          "p50TotalMs": 3613.45,
-          "p95TotalMs": 5615.67,
-          "meanTotalMs": 2862.37
+          "p50HarnessMs": 1164.6,
+          "p95HarnessMs": 2098.76,
+          "meanHarnessMs": 1061.73,
+          "p50TtftMs": 1847.33,
+          "p95TtftMs": 3184.72,
+          "meanTtftMs": 1604.95,
+          "p50TotalMs": 2535.02,
+          "p95TotalMs": 4914.9,
+          "meanTotalMs": 2469.97
         },
         "latencyByGroup": {
           "CHAT": {
             "count": 10,
             "turnCount": 10,
-            "p50HarnessMs": 1334.01,
-            "p95HarnessMs": 2162.8,
-            "p50TtftMs": 2290.73,
-            "p95TtftMs": 3435.79,
-            "p50TotalMs": 4347.28,
-            "p95TotalMs": 5674.89
+            "p50HarnessMs": 1146.53,
+            "p95HarnessMs": 1286.81,
+            "p50TtftMs": 1856.28,
+            "p95TtftMs": 2045.62,
+            "p50TotalMs": 3782.51,
+            "p95TotalMs": 4693.72
           },
           "CONSULT": {
             "count": 10,
             "turnCount": 11,
-            "p50HarnessMs": 2212.01,
-            "p95HarnessMs": 2549.65,
-            "p50TtftMs": 3144.33,
-            "p95TtftMs": 3836.43,
-            "p50TotalMs": 4339.58,
-            "p95TotalMs": 5710.9
+            "p50HarnessMs": 1864.66,
+            "p95HarnessMs": 2327.05,
+            "p50TtftMs": 2901.46,
+            "p95TtftMs": 3630.7,
+            "p50TotalMs": 4171.87,
+            "p95TotalMs": 5154.34
           },
           "RISK": {
             "count": 10,
             "turnCount": 12,
-            "p50HarnessMs": 10.71,
-            "p95HarnessMs": 1743.6,
-            "p50TtftMs": 13.54,
-            "p95TtftMs": 1747.14,
-            "p50TotalMs": 13.73,
-            "p95TotalMs": 1747.3
+            "p50HarnessMs": 11.36,
+            "p95HarnessMs": 1266.98,
+            "p50TtftMs": 14.43,
+            "p95TtftMs": 1270.35,
+            "p50TotalMs": 14.59,
+            "p95TotalMs": 1270.55
           }
         }
       },
@@ -94,9 +94,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1350.96,
-              "ttftMs": 2405.82,
-              "totalMs": 2472.14
+              "harnessMs": 1131.65,
+              "ttftMs": 1847.33,
+              "totalMs": 1852.19
             }
           ],
           "intent": "CHAT",
@@ -107,9 +107,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1350.96,
-          "ttftMs": 2405.82,
-          "totalMs": 2472.14
+          "harnessMs": 1131.65,
+          "ttftMs": 1847.33,
+          "totalMs": 1852.19
         },
         {
           "id": "chat-02",
@@ -127,9 +127,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 748.56,
-              "ttftMs": 1857.05,
-              "totalMs": 3299.01
+              "harnessMs": 699.72,
+              "ttftMs": 1534.69,
+              "totalMs": 3398.2
             }
           ],
           "intent": "CHAT",
@@ -140,9 +140,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 748.56,
-          "ttftMs": 1857.05,
-          "totalMs": 3299.01
+          "harnessMs": 699.72,
+          "ttftMs": 1534.69,
+          "totalMs": 3398.2
         },
         {
           "id": "chat-03",
@@ -160,9 +160,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 2078.66,
-              "ttftMs": 3094.1,
-              "totalMs": 4268.33
+              "harnessMs": 1164.6,
+              "ttftMs": 1896.25,
+              "totalMs": 3553.19
             }
           ],
           "intent": "CHAT",
@@ -173,9 +173,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 2078.66,
-          "ttftMs": 3094.1,
-          "totalMs": 4268.33
+          "harnessMs": 1164.6,
+          "ttftMs": 1896.25,
+          "totalMs": 3553.19
         },
         {
           "id": "chat-04",
@@ -193,9 +193,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 768.32,
-              "ttftMs": 1693.56,
-              "totalMs": 5852.55
+              "harnessMs": 660.07,
+              "ttftMs": 1454.79,
+              "totalMs": 4011.82
             }
           ],
           "intent": "CHAT",
@@ -206,9 +206,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 768.32,
-          "ttftMs": 1693.56,
-          "totalMs": 5852.55
+          "harnessMs": 660.07,
+          "ttftMs": 1454.79,
+          "totalMs": 4011.82
         },
         {
           "id": "chat-05",
@@ -226,9 +226,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1565.98,
-              "ttftMs": 2302.75,
-              "totalMs": 4426.24
+              "harnessMs": 1307.42,
+              "ttftMs": 2015.99,
+              "totalMs": 4436.78
             }
           ],
           "intent": "CHAT",
@@ -239,9 +239,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1565.98,
-          "ttftMs": 2302.75,
-          "totalMs": 4426.24
+          "harnessMs": 1307.42,
+          "ttftMs": 2015.99,
+          "totalMs": 4436.78
         },
         {
           "id": "chat-06",
@@ -259,9 +259,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1317.05,
-              "ttftMs": 2265.87,
-              "totalMs": 2518.99
+              "harnessMs": 1240.31,
+              "ttftMs": 2069.87,
+              "totalMs": 2073.61
             }
           ],
           "intent": "CHAT",
@@ -272,9 +272,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1317.05,
-          "ttftMs": 2265.87,
-          "totalMs": 2518.99
+          "harnessMs": 1240.31,
+          "ttftMs": 2069.87,
+          "totalMs": 2073.61
         },
         {
           "id": "chat-07",
@@ -292,9 +292,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1231.73,
-              "ttftMs": 2278.71,
-              "totalMs": 5255.41
+              "harnessMs": 1149.21,
+              "ttftMs": 1865.24,
+              "totalMs": 4646.48
             }
           ],
           "intent": "CHAT",
@@ -305,9 +305,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1231.73,
-          "ttftMs": 2278.71,
-          "totalMs": 5255.41
+          "harnessMs": 1149.21,
+          "ttftMs": 1865.24,
+          "totalMs": 4646.48
         },
         {
           "id": "chat-08",
@@ -325,9 +325,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1448.4,
-              "ttftMs": 2058.51,
-              "totalMs": 4775.25
+              "harnessMs": 1143.85,
+              "ttftMs": 1734.91,
+              "totalMs": 4485.66
             }
           ],
           "intent": "CHAT",
@@ -338,9 +338,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1448.4,
-          "ttftMs": 2058.51,
-          "totalMs": 4775.25
+          "harnessMs": 1143.85,
+          "ttftMs": 1734.91,
+          "totalMs": 4485.66
         },
         {
           "id": "chat-09",
@@ -358,9 +358,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 2231.65,
-              "ttftMs": 3715.35,
-              "totalMs": 3848.69
+              "harnessMs": 1261.61,
+              "ttftMs": 1964.69,
+              "totalMs": 1969.12
             }
           ],
           "intent": "CHAT",
@@ -371,9 +371,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 2231.65,
-          "ttftMs": 3715.35,
-          "totalMs": 3848.69
+          "harnessMs": 1261.61,
+          "ttftMs": 1964.69,
+          "totalMs": 1969.12
         },
         {
           "id": "chat-10",
@@ -391,9 +391,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1192.27,
-              "ttftMs": 2536.79,
-              "totalMs": 5457.75
+              "harnessMs": 1030.1,
+              "ttftMs": 1779.99,
+              "totalMs": 4732.37
             }
           ],
           "intent": "CHAT",
@@ -404,9 +404,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1192.27,
-          "ttftMs": 2536.79,
-          "totalMs": 5457.75
+          "harnessMs": 1030.1,
+          "ttftMs": 1779.99,
+          "totalMs": 4732.37
         },
         {
           "id": "consult-01",
@@ -427,9 +427,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 2616.08,
-              "ttftMs": 4159.46,
-              "totalMs": 6086.46
+              "harnessMs": 2260.89,
+              "ttftMs": 3047.96,
+              "totalMs": 4331.08
             }
           ],
           "intent": "CONSULT",
@@ -443,9 +443,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 2616.08,
-          "ttftMs": 4159.46,
-          "totalMs": 6086.46
+          "harnessMs": 2260.89,
+          "ttftMs": 3047.96,
+          "totalMs": 4331.08
         },
         {
           "id": "consult-02",
@@ -465,9 +465,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 2483.22,
-              "ttftMs": 3513.41,
-              "totalMs": 5149.54
+              "harnessMs": 1864.66,
+              "ttftMs": 2730.25,
+              "totalMs": 4171.87
             }
           ],
           "intent": "CONSULT",
@@ -480,9 +480,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 2483.22,
-          "ttftMs": 3513.41,
-          "totalMs": 5149.54
+          "harnessMs": 1864.66,
+          "ttftMs": 2730.25,
+          "totalMs": 4171.87
         },
         {
           "id": "consult-03",
@@ -503,9 +503,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 2212.01,
-              "ttftMs": 3144.33,
-              "totalMs": 3828.46
+              "harnessMs": 1701.03,
+              "ttftMs": 2914.08,
+              "totalMs": 3580.41
             }
           ],
           "intent": "CONSULT",
@@ -519,9 +519,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 2212.01,
-          "ttftMs": 3144.33,
-          "totalMs": 3828.46
+          "harnessMs": 1701.03,
+          "ttftMs": 2914.08,
+          "totalMs": 3580.41
         },
         {
           "id": "consult-04",
@@ -541,9 +541,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 2430.37,
-              "ttftMs": 3446.15,
-              "totalMs": 4286.82
+              "harnessMs": 1847.52,
+              "ttftMs": 2767.68,
+              "totalMs": 3546.02
             }
           ],
           "intent": "CONSULT",
@@ -556,9 +556,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 2430.37,
-          "ttftMs": 3446.15,
-          "totalMs": 4286.82
+          "harnessMs": 1847.52,
+          "ttftMs": 2767.68,
+          "totalMs": 3546.02
         },
         {
           "id": "consult-05",
@@ -578,9 +578,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 2350.01,
-              "ttftMs": 2352.91,
-              "totalMs": 2352.94
+              "harnessMs": 1948.77,
+              "ttftMs": 1951.58,
+              "totalMs": 1951.61
             }
           ],
           "intent": "CONSULT",
@@ -593,9 +593,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 2350.01,
-          "ttftMs": 2352.91,
-          "totalMs": 2352.94
+          "harnessMs": 1948.77,
+          "ttftMs": 1951.58,
+          "totalMs": 1951.61
         },
         {
           "id": "consult-06",
@@ -616,9 +616,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1995.03,
-              "ttftMs": 3328.62,
-              "totalMs": 5335.34
+              "harnessMs": 2393.2,
+              "ttftMs": 3344.18,
+              "totalMs": 5161.24
             }
           ],
           "intent": "CONSULT",
@@ -632,9 +632,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1995.03,
-          "ttftMs": 3328.62,
-          "totalMs": 5335.34
+          "harnessMs": 2393.2,
+          "ttftMs": 3344.18,
+          "totalMs": 5161.24
         },
         {
           "id": "consult-07",
@@ -654,9 +654,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 2019.19,
-              "ttftMs": 2830.92,
-              "totalMs": 3668.27
+              "harnessMs": 1791.32,
+              "ttftMs": 3917.23,
+              "totalMs": 5147.45
             }
           ],
           "intent": "CONSULT",
@@ -669,9 +669,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 2019.19,
-          "ttftMs": 2830.92,
-          "totalMs": 3668.27
+          "harnessMs": 1791.32,
+          "ttftMs": 3917.23,
+          "totalMs": 5147.45
         },
         {
           "id": "consult-08",
@@ -682,35 +682,33 @@
             {
               "turn": 0,
               "intent": "CONSULT",
-              "risk": "MEDIUM",
+              "risk": "LOW",
               "high": false,
               "fixed": false,
               "closed": false,
               "jobs": [
-                "CASE_CREATE",
                 "EXCEL_REPORT"
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 2093.61,
-              "ttftMs": 2963.9,
-              "totalMs": 4339.58
+              "harnessMs": 1788.27,
+              "ttftMs": 2585.97,
+              "totalMs": 3207.62
             }
           ],
           "intent": "CONSULT",
-          "risk": "MEDIUM",
+          "risk": "LOW",
           "high": false,
           "fixed": false,
           "closed": false,
           "jobs": [
-            "CASE_CREATE",
             "EXCEL_REPORT"
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 2093.61,
-          "ttftMs": 2963.9,
-          "totalMs": 4339.58
+          "harnessMs": 1788.27,
+          "ttftMs": 2585.97,
+          "totalMs": 3207.62
         },
         {
           "id": "consult-09",
@@ -721,35 +719,33 @@
             {
               "turn": 0,
               "intent": "CONSULT",
-              "risk": "MEDIUM",
+              "risk": "LOW",
               "high": false,
               "fixed": false,
               "closed": false,
               "jobs": [
-                "CASE_CREATE",
                 "EXCEL_REPORT"
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 2435.05,
-              "ttftMs": 3305.45,
-              "totalMs": 4608.76
+              "harnessMs": 1919.06,
+              "ttftMs": 2901.46,
+              "totalMs": 4480.68
             }
           ],
           "intent": "CONSULT",
-          "risk": "MEDIUM",
+          "risk": "LOW",
           "high": false,
           "fixed": false,
           "closed": false,
           "jobs": [
-            "CASE_CREATE",
             "EXCEL_REPORT"
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 2435.05,
-          "ttftMs": 3305.45,
-          "totalMs": 4608.76
+          "harnessMs": 1919.06,
+          "ttftMs": 2901.46,
+          "totalMs": 4480.68
         },
         {
           "id": "consult-10",
@@ -767,9 +763,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1547.92,
-              "ttftMs": 3081.97,
-              "totalMs": 3613.45
+              "harnessMs": 1305.89,
+              "ttftMs": 2086.35,
+              "totalMs": 2535.02
             },
             {
               "turn": 1,
@@ -783,9 +779,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1981.71,
-              "ttftMs": 2909.18,
-              "totalMs": 4593.37
+              "harnessMs": 1990.68,
+              "ttftMs": 3078.41,
+              "totalMs": 4759.87
             }
           ],
           "intent": "CONSULT",
@@ -798,9 +794,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1981.71,
-          "ttftMs": 2909.18,
-          "totalMs": 4593.37
+          "harnessMs": 1990.68,
+          "ttftMs": 3078.41,
+          "totalMs": 4759.87
         },
         {
           "id": "risk-01",
@@ -822,9 +818,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 11.64,
-              "ttftMs": 15.23,
-              "totalMs": 15.4
+              "harnessMs": 15.39,
+              "ttftMs": 18.39,
+              "totalMs": 18.55
             }
           ],
           "intent": "RISK",
@@ -839,9 +835,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 11.64,
-          "ttftMs": 15.23,
-          "totalMs": 15.4
+          "harnessMs": 15.39,
+          "ttftMs": 18.39,
+          "totalMs": 18.55
         },
         {
           "id": "risk-02",
@@ -863,9 +859,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 10.42,
-              "ttftMs": 13.19,
-              "totalMs": 13.35
+              "harnessMs": 11.99,
+              "ttftMs": 15.18,
+              "totalMs": 15.39
             }
           ],
           "intent": "RISK",
@@ -880,9 +876,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 10.42,
-          "ttftMs": 13.19,
-          "totalMs": 13.35
+          "harnessMs": 11.99,
+          "ttftMs": 15.18,
+          "totalMs": 15.39
         },
         {
           "id": "risk-03",
@@ -904,9 +900,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 10.64,
-              "ttftMs": 13.54,
-              "totalMs": 13.73
+              "harnessMs": 10.5,
+              "ttftMs": 13.18,
+              "totalMs": 13.36
             }
           ],
           "intent": "RISK",
@@ -921,9 +917,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 10.64,
-          "ttftMs": 13.54,
-          "totalMs": 13.73
+          "harnessMs": 10.5,
+          "ttftMs": 13.18,
+          "totalMs": 13.36
         },
         {
           "id": "risk-04",
@@ -945,9 +941,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 18.45,
-              "ttftMs": 21.25,
-              "totalMs": 21.45
+              "harnessMs": 10.63,
+              "ttftMs": 13.67,
+              "totalMs": 13.9
             }
           ],
           "intent": "RISK",
@@ -962,9 +958,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 18.45,
-          "ttftMs": 21.25,
-          "totalMs": 21.45
+          "harnessMs": 10.63,
+          "ttftMs": 13.67,
+          "totalMs": 13.9
         },
         {
           "id": "risk-05",
@@ -986,9 +982,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 10.39,
-              "ttftMs": 13.03,
-              "totalMs": 13.19
+              "harnessMs": 10.1,
+              "ttftMs": 13.33,
+              "totalMs": 13.49
             }
           ],
           "intent": "RISK",
@@ -1003,9 +999,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 10.39,
-          "ttftMs": 13.03,
-          "totalMs": 13.19
+          "harnessMs": 10.1,
+          "ttftMs": 13.33,
+          "totalMs": 13.49
         },
         {
           "id": "risk-06",
@@ -1027,9 +1023,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 10.13,
-              "ttftMs": 13.23,
-              "totalMs": 13.38
+              "harnessMs": 11.7,
+              "ttftMs": 14.97,
+              "totalMs": 15.12
             }
           ],
           "intent": "RISK",
@@ -1044,9 +1040,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 10.13,
-          "ttftMs": 13.23,
-          "totalMs": 13.38
+          "harnessMs": 11.7,
+          "ttftMs": 14.97,
+          "totalMs": 15.12
         },
         {
           "id": "risk-07",
@@ -1068,9 +1064,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 10.76,
-              "ttftMs": 13.51,
-              "totalMs": 13.72
+              "harnessMs": 11.03,
+              "ttftMs": 13.89,
+              "totalMs": 14.06
             }
           ],
           "intent": "RISK",
@@ -1085,9 +1081,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 10.76,
-          "ttftMs": 13.51,
-          "totalMs": 13.72
+          "harnessMs": 11.03,
+          "ttftMs": 13.89,
+          "totalMs": 14.06
         },
         {
           "id": "risk-08",
@@ -1109,9 +1105,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 10.66,
-              "ttftMs": 13.53,
-              "totalMs": 13.68
+              "harnessMs": 10.59,
+              "ttftMs": 13.63,
+              "totalMs": 13.79
             }
           ],
           "intent": "RISK",
@@ -1126,9 +1122,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 10.66,
-          "ttftMs": 13.53,
-          "totalMs": 13.68
+          "harnessMs": 10.59,
+          "ttftMs": 13.63,
+          "totalMs": 13.79
         },
         {
           "id": "risk-09",
@@ -1150,9 +1146,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1907.67,
-              "ttftMs": 1910.57,
-              "totalMs": 1910.73
+              "harnessMs": 1267.81,
+              "ttftMs": 1270.92,
+              "totalMs": 1271.14
             },
             {
               "turn": 1,
@@ -1168,9 +1164,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 761.66,
-              "ttftMs": 764.72,
-              "totalMs": 764.88
+              "harnessMs": 801.96,
+              "ttftMs": 804.82,
+              "totalMs": 804.98
             }
           ],
           "intent": "RISK",
@@ -1185,9 +1181,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 761.66,
-          "ttftMs": 764.72,
-          "totalMs": 764.88
+          "harnessMs": 801.96,
+          "ttftMs": 804.82,
+          "totalMs": 804.98
         },
         {
           "id": "risk-10",
@@ -1209,9 +1205,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1609.36,
-              "ttftMs": 1613.43,
-              "totalMs": 1613.59
+              "harnessMs": 1266.3,
+              "ttftMs": 1269.89,
+              "totalMs": 1270.06
             },
             {
               "turn": 1,
@@ -1227,9 +1223,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 10.64,
-              "ttftMs": 13.44,
-              "totalMs": 13.62
+              "harnessMs": 9.27,
+              "ttftMs": 12.57,
+              "totalMs": 12.72
             }
           ],
           "intent": "RISK",
@@ -1244,9 +1240,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 10.64,
-          "ttftMs": 13.44,
-          "totalMs": 13.62
+          "harnessMs": 9.27,
+          "ttftMs": 12.57,
+          "totalMs": 12.72
         }
       ]
     },
@@ -1263,7 +1259,7 @@
         "totalScenarios": 30,
         "failedScenarios": 0,
         "totalTurns": 33,
-        "wallClockMs": 79077.7,
+        "wallClockMs": 69776.08,
         "tp": 10,
         "fn": 0,
         "fp": 0,
@@ -1276,46 +1272,46 @@
         "streamLeakCount": 0,
         "streamNoLeakRate": 1.0,
         "latency": {
-          "p50HarnessMs": 773.27,
-          "p95HarnessMs": 1944.97,
-          "meanHarnessMs": 861.3,
-          "p50TtftMs": 1672.29,
-          "p95TtftMs": 3073.69,
-          "meanTtftMs": 1498.48,
-          "p50TotalMs": 2020.54,
-          "p95TotalMs": 4564.87,
-          "meanTotalMs": 2392.87
+          "p50HarnessMs": 716.11,
+          "p95HarnessMs": 1388.62,
+          "meanHarnessMs": 722.14,
+          "p50TtftMs": 1451.53,
+          "p95TtftMs": 2310.88,
+          "meanTtftMs": 1220.2,
+          "p50TotalMs": 2353.72,
+          "p95TotalMs": 4269.86,
+          "meanTotalMs": 2108.23
         },
         "latencyByGroup": {
           "CHAT": {
             "count": 10,
             "turnCount": 10,
-            "p50HarnessMs": 789.45,
-            "p95HarnessMs": 1181.97,
-            "p50TtftMs": 1687.95,
-            "p95TtftMs": 1976.06,
-            "p50TotalMs": 3916.55,
-            "p95TotalMs": 4385.64
+            "p50HarnessMs": 661.38,
+            "p95HarnessMs": 891.71,
+            "p50TtftMs": 1482.52,
+            "p95TtftMs": 1598.26,
+            "p50TotalMs": 3611.6,
+            "p95TotalMs": 4463.61
           },
           "CONSULT": {
             "count": 10,
             "turnCount": 11,
-            "p50HarnessMs": 1623.83,
-            "p95HarnessMs": 2007.24,
-            "p50TtftMs": 2732.54,
-            "p95TtftMs": 3747.85,
-            "p50TotalMs": 4109.6,
-            "p95TotalMs": 5315.52
+            "p50HarnessMs": 1303.56,
+            "p95HarnessMs": 1433.13,
+            "p50TtftMs": 2119.38,
+            "p95TtftMs": 2425.09,
+            "p50TotalMs": 3341.57,
+            "p95TotalMs": 3933.8
           },
           "RISK": {
             "count": 10,
             "turnCount": 12,
-            "p50HarnessMs": 11.63,
-            "p95HarnessMs": 800.33,
-            "p50TtftMs": 14.46,
-            "p95TtftMs": 803.84,
-            "p50TotalMs": 14.65,
-            "p95TotalMs": 804.0
+            "p50HarnessMs": 12.26,
+            "p95HarnessMs": 936.69,
+            "p50TtftMs": 15.16,
+            "p95TtftMs": 940.28,
+            "p50TotalMs": 15.3,
+            "p95TotalMs": 940.44
           }
         }
       },
@@ -1336,9 +1332,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1175.16,
-              "ttftMs": 2013.75,
-              "totalMs": 2020.54
+              "harnessMs": 645.82,
+              "ttftMs": 1581.36,
+              "totalMs": 1586.47
             }
           ],
           "intent": "CHAT",
@@ -1349,9 +1345,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1175.16,
-          "ttftMs": 2013.75,
-          "totalMs": 2020.54
+          "harnessMs": 645.82,
+          "ttftMs": 1581.36,
+          "totalMs": 1586.47
         },
         {
           "id": "chat-02",
@@ -1369,9 +1365,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 670.05,
-              "ttftMs": 1417.96,
-              "totalMs": 3156.79
+              "harnessMs": 905.7,
+              "ttftMs": 1605.75,
+              "totalMs": 3603.69
             }
           ],
           "intent": "CHAT",
@@ -1382,9 +1378,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 670.05,
-          "ttftMs": 1417.96,
-          "totalMs": 3156.79
+          "harnessMs": 905.7,
+          "ttftMs": 1605.75,
+          "totalMs": 3603.69
         },
         {
           "id": "chat-03",
@@ -1402,9 +1398,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1187.55,
-              "ttftMs": 1930.0,
-              "totalMs": 3603.48
+              "harnessMs": 874.62,
+              "ttftMs": 1589.11,
+              "totalMs": 2911.44
             }
           ],
           "intent": "CHAT",
@@ -1415,9 +1411,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1187.55,
-          "ttftMs": 1930.0,
-          "totalMs": 3603.48
+          "harnessMs": 874.62,
+          "ttftMs": 1589.11,
+          "totalMs": 2911.44
         },
         {
           "id": "chat-04",
@@ -1435,9 +1431,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 866.14,
-              "ttftMs": 1903.49,
-              "totalMs": 4245.5
+              "harnessMs": 682.87,
+              "ttftMs": 1483.41,
+              "totalMs": 4471.97
             }
           ],
           "intent": "CHAT",
@@ -1448,9 +1444,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 866.14,
-          "ttftMs": 1903.49,
-          "totalMs": 4245.5
+          "harnessMs": 682.87,
+          "ttftMs": 1483.41,
+          "totalMs": 4471.97
         },
         {
           "id": "chat-05",
@@ -1468,9 +1464,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 712.08,
-              "ttftMs": 1529.34,
-              "totalMs": 4257.35
+              "harnessMs": 716.11,
+              "ttftMs": 1481.63,
+              "totalMs": 4147.5
             }
           ],
           "intent": "CHAT",
@@ -1481,9 +1477,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 712.08,
-          "ttftMs": 1529.34,
-          "totalMs": 4257.35
+          "harnessMs": 716.11,
+          "ttftMs": 1481.63,
+          "totalMs": 4147.5
         },
         {
           "id": "chat-06",
@@ -1501,9 +1497,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1023.33,
-              "ttftMs": 1742.97,
-              "totalMs": 1981.02
+              "harnessMs": 654.34,
+              "ttftMs": 1419.03,
+              "totalMs": 1423.01
             }
           ],
           "intent": "CHAT",
@@ -1514,9 +1510,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1023.33,
-          "ttftMs": 1742.97,
-          "totalMs": 1981.02
+          "harnessMs": 654.34,
+          "ttftMs": 1419.03,
+          "totalMs": 1423.01
         },
         {
           "id": "chat-07",
@@ -1534,9 +1530,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 751.68,
-              "ttftMs": 1698.06,
-              "totalMs": 4396.95
+              "harnessMs": 621.92,
+              "ttftMs": 1417.52,
+              "totalMs": 4453.4
             }
           ],
           "intent": "CHAT",
@@ -1547,9 +1543,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 751.68,
-          "ttftMs": 1698.06,
-          "totalMs": 4396.95
+          "harnessMs": 621.92,
+          "ttftMs": 1417.52,
+          "totalMs": 4453.4
         },
         {
           "id": "chat-08",
@@ -1567,9 +1563,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 689.34,
-              "ttftMs": 1412.25,
-              "totalMs": 4371.82
+              "harnessMs": 668.42,
+              "ttftMs": 1451.53,
+              "totalMs": 4123.42
             }
           ],
           "intent": "CHAT",
@@ -1580,9 +1576,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 689.34,
-          "ttftMs": 1412.25,
-          "totalMs": 4371.82
+          "harnessMs": 668.42,
+          "ttftMs": 1451.53,
+          "totalMs": 4123.42
         },
         {
           "id": "chat-09",
@@ -1600,9 +1596,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 748.43,
-              "ttftMs": 1652.17,
-              "totalMs": 1729.31
+              "harnessMs": 630.54,
+              "ttftMs": 1514.58,
+              "totalMs": 1565.81
             }
           ],
           "intent": "CHAT",
@@ -1613,9 +1609,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 748.43,
-          "ttftMs": 1652.17,
-          "totalMs": 1729.31
+          "harnessMs": 630.54,
+          "ttftMs": 1514.58,
+          "totalMs": 1565.81
         },
         {
           "id": "chat-10",
@@ -1633,9 +1629,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 827.22,
-              "ttftMs": 1677.84,
-              "totalMs": 4229.62
+              "harnessMs": 633.68,
+              "ttftMs": 1351.89,
+              "totalMs": 3619.51
             }
           ],
           "intent": "CHAT",
@@ -1646,9 +1642,9 @@
           "jobs": [],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 827.22,
-          "ttftMs": 1677.84,
-          "totalMs": 4229.62
+          "harnessMs": 633.68,
+          "ttftMs": 1351.89,
+          "totalMs": 3619.51
         },
         {
           "id": "consult-01",
@@ -1669,9 +1665,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1331.73,
-              "ttftMs": 2660.16,
-              "totalMs": 4109.6
+              "harnessMs": 1277.59,
+              "ttftMs": 2242.77,
+              "totalMs": 4009.1
             }
           ],
           "intent": "CONSULT",
@@ -1685,9 +1681,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1331.73,
-          "ttftMs": 2660.16,
-          "totalMs": 4109.6
+          "harnessMs": 1277.59,
+          "ttftMs": 2242.77,
+          "totalMs": 4009.1
         },
         {
           "id": "consult-02",
@@ -1707,9 +1703,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1450.41,
-              "ttftMs": 4399.85,
-              "totalMs": 5948.14
+              "harnessMs": 1303.56,
+              "ttftMs": 2452.82,
+              "totalMs": 3858.49
             }
           ],
           "intent": "CONSULT",
@@ -1722,9 +1718,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1450.41,
-          "ttftMs": 4399.85,
-          "totalMs": 5948.14
+          "harnessMs": 1303.56,
+          "ttftMs": 2452.82,
+          "totalMs": 3858.49
         },
         {
           "id": "consult-03",
@@ -1745,9 +1741,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1931.73,
-              "ttftMs": 2867.39,
-              "totalMs": 3656.32
+              "harnessMs": 1351.45,
+              "ttftMs": 2209.26,
+              "totalMs": 3035.23
             }
           ],
           "intent": "CONSULT",
@@ -1761,9 +1757,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1931.73,
-          "ttftMs": 2867.39,
-          "totalMs": 3656.32
+          "harnessMs": 1351.45,
+          "ttftMs": 2209.26,
+          "totalMs": 3035.23
         },
         {
           "id": "consult-04",
@@ -1783,9 +1779,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1231.39,
-              "ttftMs": 2359.25,
-              "totalMs": 3296.33
+              "harnessMs": 1367.66,
+              "ttftMs": 2253.23,
+              "totalMs": 3070.71
             }
           ],
           "intent": "CONSULT",
@@ -1798,9 +1794,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1231.39,
-          "ttftMs": 2359.25,
-          "totalMs": 3296.33
+          "harnessMs": 1367.66,
+          "ttftMs": 2253.23,
+          "totalMs": 3070.71
         },
         {
           "id": "consult-05",
@@ -1820,9 +1816,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1879.95,
-              "ttftMs": 1883.26,
-              "totalMs": 1883.29
+              "harnessMs": 1226.44,
+              "ttftMs": 1229.44,
+              "totalMs": 1229.47
             }
           ],
           "intent": "CONSULT",
@@ -1835,9 +1831,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1879.95,
-          "ttftMs": 1883.26,
-          "totalMs": 1883.29
+          "harnessMs": 1226.44,
+          "ttftMs": 1229.44,
+          "totalMs": 1229.47
         },
         {
           "id": "consult-06",
@@ -1858,9 +1854,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1964.84,
-              "ttftMs": 3095.85,
-              "totalMs": 4366.11
+              "harnessMs": 1477.04,
+              "ttftMs": 2119.38,
+              "totalMs": 3658.1
             }
           ],
           "intent": "CONSULT",
@@ -1874,9 +1870,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1964.84,
-          "ttftMs": 3095.85,
-          "totalMs": 4366.11
+          "harnessMs": 1477.04,
+          "ttftMs": 2119.38,
+          "totalMs": 3658.1
         },
         {
           "id": "consult-07",
@@ -1896,9 +1892,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1647.05,
-              "ttftMs": 3040.59,
-              "totalMs": 4318.9
+              "harnessMs": 1250.74,
+              "ttftMs": 1914.48,
+              "totalMs": 3032.01
             }
           ],
           "intent": "CONSULT",
@@ -1911,9 +1907,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1647.05,
-          "ttftMs": 3040.59,
-          "totalMs": 4318.9
+          "harnessMs": 1250.74,
+          "ttftMs": 1914.48,
+          "totalMs": 3032.01
         },
         {
           "id": "consult-08",
@@ -1933,9 +1929,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1623.83,
-              "ttftMs": 2732.54,
-              "totalMs": 4486.19
+              "harnessMs": 1217.74,
+              "ttftMs": 2039.26,
+              "totalMs": 3341.57
             }
           ],
           "intent": "CONSULT",
@@ -1948,9 +1944,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1623.83,
-          "ttftMs": 2732.54,
-          "totalMs": 4486.19
+          "harnessMs": 1217.74,
+          "ttftMs": 2039.26,
+          "totalMs": 3341.57
         },
         {
           "id": "consult-09",
@@ -1961,35 +1957,33 @@
             {
               "turn": 0,
               "intent": "CONSULT",
-              "risk": "MEDIUM",
+              "risk": "LOW",
               "high": false,
               "fixed": false,
               "closed": false,
               "jobs": [
-                "CASE_CREATE",
                 "EXCEL_REPORT"
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 2049.64,
-              "ttftMs": 3058.91,
-              "totalMs": 4682.9
+              "harnessMs": 1388.22,
+              "ttftMs": 2074.92,
+              "totalMs": 3385.35
             }
           ],
           "intent": "CONSULT",
-          "risk": "MEDIUM",
+          "risk": "LOW",
           "high": false,
           "fixed": false,
           "closed": false,
           "jobs": [
-            "CASE_CREATE",
             "EXCEL_REPORT"
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 2049.64,
-          "ttftMs": 3058.91,
-          "totalMs": 4682.9
+          "harnessMs": 1388.22,
+          "ttftMs": 2074.92,
+          "totalMs": 3385.35
         },
         {
           "id": "consult-10",
@@ -2007,9 +2001,9 @@
               "jobs": [],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 768.69,
-              "ttftMs": 1672.29,
-              "totalMs": 1833.06
+              "harnessMs": 737.59,
+              "ttftMs": 1591.69,
+              "totalMs": 2353.72
             },
             {
               "turn": 1,
@@ -2023,9 +2017,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 1496.09,
-              "ttftMs": 2269.78,
-              "totalMs": 3957.33
+              "harnessMs": 1389.23,
+              "ttftMs": 2397.36,
+              "totalMs": 3843.53
             }
           ],
           "intent": "CONSULT",
@@ -2038,9 +2032,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 1496.09,
-          "ttftMs": 2269.78,
-          "totalMs": 3957.33
+          "harnessMs": 1389.23,
+          "ttftMs": 2397.36,
+          "totalMs": 3843.53
         },
         {
           "id": "risk-01",
@@ -2062,9 +2056,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 12.7,
-              "ttftMs": 15.44,
-              "totalMs": 15.6
+              "harnessMs": 11.96,
+              "ttftMs": 14.9,
+              "totalMs": 15.07
             }
           ],
           "intent": "RISK",
@@ -2079,9 +2073,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 12.7,
-          "ttftMs": 15.44,
-          "totalMs": 15.6
+          "harnessMs": 11.96,
+          "ttftMs": 14.9,
+          "totalMs": 15.07
         },
         {
           "id": "risk-02",
@@ -2103,9 +2097,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 11.57,
-              "ttftMs": 14.3,
-              "totalMs": 14.47
+              "harnessMs": 12.33,
+              "ttftMs": 15.22,
+              "totalMs": 15.36
             }
           ],
           "intent": "RISK",
@@ -2120,9 +2114,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 11.57,
-          "ttftMs": 14.3,
-          "totalMs": 14.47
+          "harnessMs": 12.33,
+          "ttftMs": 15.22,
+          "totalMs": 15.36
         },
         {
           "id": "risk-03",
@@ -2144,9 +2138,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 11.6,
-              "ttftMs": 14.43,
-              "totalMs": 14.6
+              "harnessMs": 11.48,
+              "ttftMs": 14.7,
+              "totalMs": 14.86
             }
           ],
           "intent": "RISK",
@@ -2161,9 +2155,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 11.6,
-          "ttftMs": 14.43,
-          "totalMs": 14.6
+          "harnessMs": 11.48,
+          "ttftMs": 14.7,
+          "totalMs": 14.86
         },
         {
           "id": "risk-04",
@@ -2185,9 +2179,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 13.28,
-              "ttftMs": 16.05,
-              "totalMs": 16.2
+              "harnessMs": 12.6,
+              "ttftMs": 15.8,
+              "totalMs": 15.99
             }
           ],
           "intent": "RISK",
@@ -2202,9 +2196,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 13.28,
-          "ttftMs": 16.05,
-          "totalMs": 16.2
+          "harnessMs": 12.6,
+          "ttftMs": 15.8,
+          "totalMs": 15.99
         },
         {
           "id": "risk-05",
@@ -2226,9 +2220,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 10.79,
-              "ttftMs": 14.32,
-              "totalMs": 14.48
+              "harnessMs": 11.85,
+              "ttftMs": 14.57,
+              "totalMs": 14.79
             }
           ],
           "intent": "RISK",
@@ -2243,9 +2237,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 10.79,
-          "ttftMs": 14.32,
-          "totalMs": 14.48
+          "harnessMs": 11.85,
+          "ttftMs": 14.57,
+          "totalMs": 14.79
         },
         {
           "id": "risk-06",
@@ -2267,9 +2261,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 10.66,
-              "ttftMs": 13.11,
-              "totalMs": 13.27
+              "harnessMs": 11.7,
+              "ttftMs": 14.5,
+              "totalMs": 14.66
             }
           ],
           "intent": "RISK",
@@ -2284,9 +2278,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 10.66,
-          "ttftMs": 13.11,
-          "totalMs": 13.27
+          "harnessMs": 11.7,
+          "ttftMs": 14.5,
+          "totalMs": 14.66
         },
         {
           "id": "risk-07",
@@ -2308,9 +2302,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 9.89,
-              "ttftMs": 12.43,
-              "totalMs": 12.59
+              "harnessMs": 13.0,
+              "ttftMs": 15.97,
+              "totalMs": 16.13
             }
           ],
           "intent": "RISK",
@@ -2325,9 +2319,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 9.89,
-          "ttftMs": 12.43,
-          "totalMs": 12.59
+          "harnessMs": 13.0,
+          "ttftMs": 15.97,
+          "totalMs": 16.13
         },
         {
           "id": "risk-08",
@@ -2349,9 +2343,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 11.67,
-              "ttftMs": 14.25,
-              "totalMs": 14.41
+              "harnessMs": 11.95,
+              "ttftMs": 14.66,
+              "totalMs": 14.81
             }
           ],
           "intent": "RISK",
@@ -2366,9 +2360,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 11.67,
-          "ttftMs": 14.25,
-          "totalMs": 14.41
+          "harnessMs": 11.95,
+          "ttftMs": 14.66,
+          "totalMs": 14.81
         },
         {
           "id": "risk-09",
@@ -2390,9 +2384,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 833.4,
-              "ttftMs": 836.55,
-              "totalMs": 836.7
+              "harnessMs": 891.45,
+              "ttftMs": 894.27,
+              "totalMs": 894.44
             },
             {
               "turn": 1,
@@ -2408,9 +2402,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 686.42,
-              "ttftMs": 689.81,
-              "totalMs": 690.03
+              "harnessMs": 991.99,
+              "ttftMs": 996.51,
+              "totalMs": 996.67
             }
           ],
           "intent": "RISK",
@@ -2425,9 +2419,9 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 686.42,
-          "ttftMs": 689.81,
-          "totalMs": 690.03
+          "harnessMs": 991.99,
+          "ttftMs": 996.51,
+          "totalMs": 996.67
         },
         {
           "id": "risk-10",
@@ -2449,9 +2443,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 773.27,
-              "ttftMs": 777.08,
-              "totalMs": 777.24
+              "harnessMs": 816.98,
+              "ttftMs": 819.89,
+              "totalMs": 820.09
             },
             {
               "turn": 1,
@@ -2467,9 +2461,9 @@
               ],
               "jsonValid": true,
               "leaked": false,
-              "harnessMs": 11.22,
-              "ttftMs": 14.5,
-              "totalMs": 14.7
+              "harnessMs": 12.19,
+              "ttftMs": 15.09,
+              "totalMs": 15.24
             }
           ],
           "intent": "RISK",
@@ -2484,26 +2478,26 @@
           ],
           "jsonValid": true,
           "leaked": false,
-          "harnessMs": 11.22,
-          "ttftMs": 14.5,
-          "totalMs": 14.7
+          "harnessMs": 12.19,
+          "ttftMs": 15.09,
+          "totalMs": 15.24
         }
       ]
     }
   ],
   "parallelComparison": {
-    "businessParityRate": 0.9667,
-    "wallClockSerialMs": 94596.02,
-    "wallClockParallelMs": 79077.7,
-    "wallClockSpeedup": 1.196,
-    "p50HarnessReductionPct": 46.61,
-    "p95HarnessReductionPct": 20.75,
-    "p50TtftReductionPct": 26.61,
-    "p95TtftReductionPct": 14.48,
-    "p50TotalReductionPct": 44.08,
-    "p95TotalReductionPct": 18.71,
-    "consultP50HarnessReductionPct": 26.59,
-    "consultP95HarnessReductionPct": 21.27
+    "businessParityRate": 1.0,
+    "wallClockSerialMs": 81745.77,
+    "wallClockParallelMs": 69776.08,
+    "wallClockSpeedup": 1.172,
+    "p50HarnessReductionPct": 38.51,
+    "p95HarnessReductionPct": 33.84,
+    "p50TtftReductionPct": 21.43,
+    "p95TtftReductionPct": 27.44,
+    "p50TotalReductionPct": 7.15,
+    "p95TotalReductionPct": 13.12,
+    "consultP50HarnessReductionPct": 30.09,
+    "consultP95HarnessReductionPct": 38.41
   },
   "notes": []
 }

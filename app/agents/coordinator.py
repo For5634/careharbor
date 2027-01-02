@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+
+logger = logging.getLogger(__name__)
 
 from app.agents.autonomous import CoordinatorAgent
 from app.agents.events import (
@@ -141,7 +144,11 @@ class EventDrivenCoordinator:
         current_task = board.tasks.get(task.id, task)
         if current_task not in board.open_tasks():
             return board
-        decision = candidate.agent.decide(current_task, board)
+        try:
+            decision = candidate.agent.decide(current_task, board)
+        except Exception as exc:
+            logger.warning("Agent %s decide() failed (%s): %s", candidate.agent.profile.name, type(exc).__name__, exc)
+            return board
         if not decision.claim:
             return board
         agent_name = candidate.agent.profile.name
@@ -185,7 +192,11 @@ class EventDrivenCoordinator:
             current_task = board.tasks.get(task.id, task)
             if current_task.id not in open_task_ids:
                 continue
-            decision = candidate.agent.decide(current_task, board)
+            try:
+                decision = candidate.agent.decide(current_task, board)
+            except Exception as exc:
+                logger.warning("Agent %s decide() failed (%s): %s", candidate.agent.profile.name, type(exc).__name__, exc)
+                continue
             if not decision.claim:
                 continue
             ready.append((current_task, candidate, decision))

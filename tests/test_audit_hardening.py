@@ -378,10 +378,14 @@ class AuditHardeningTests(unittest.TestCase):
         self.assertIn("response.status === 401", admin_js)
         self.assertIn("AUTO_LOAD_CASE_NOTES_LIMIT", admin_js)
         self.assertIn("createRequestId", student_js)
-        self.assertIn("?v=careharbor-v2", student_html)
+        self.assertIn("renderAssistantMarkdown", student_js)
+        self.assertIn("?v=careharbor-v3", student_html)
         self.assertNotIn("?v=role-split-20260617", student_html)
+        self.assertIn('id="passwordDialog"', student_html)
         self.assertIn('id="reportRiskFilters"', admin_html)
         self.assertIn('id="traceRiskFilters"', admin_html)
+        self.assertIn('id="caseStatusFilters"', admin_html)
+        self.assertIn('data-tab="ops"', admin_html)
 
 
 if __name__ == "__main__":

@@ -45,6 +45,24 @@ class AgentTraceService:
         self.db.refresh(trace)
         return trace
 
+    def append_stream_telemetry(self, trace_id: int | None, stream_telemetry: dict[str, Any]) -> None:
+        if not trace_id or not stream_telemetry:
+            return
+        trace = self.db.get(AgentRunTrace, trace_id)
+        if trace is None:
+            return
+        try:
+            entries = json.loads(trace.agent_steps_json or "[]")
+            if not isinstance(entries, list):
+                entries = []
+        except json.JSONDecodeError:
+            entries = []
+        entries = [item for item in entries if not (isinstance(item, dict) and item.get("kind") == "stream_telemetry")]
+        entries.append({"kind": "stream_telemetry", **_to_jsonable(stream_telemetry)})
+        trace.agent_steps_json = _json(entries)
+        self.db.add(trace)
+        self.db.commit()
+
 
 def _json(value: Any) -> str:
     return json.dumps(_to_jsonable(value), ensure_ascii=False, default=str)
@@ -119,6 +137,51 @@ def _compact_artifact_payload(payload: Any) -> Any:
     return summary
 
 
+def _summarize_llm_telemetry(records: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if not records:
+        return None
+    calls = []
+    prompt_total = 0
+    completion_total = 0
+    latency_total = 0.0
+    estimated_any = False
+    for rec in records:
+        usage = rec.get("usage") or {}
+        p_tok = int(usage.get("prompt_tokens", 0) or 0)
+        c_tok = int(usage.get("completion_tokens", 0) or 0)
+        lat = float(rec.get("latency_ms", 0.0) or 0.0)
+        if usage.get("estimated"):
+            estimated_any = True
+        prompt_total += p_tok
+        completion_total += c_tok
+        latency_total += lat
+        calls.append(
+            {
+                "agent": rec.get("agent", ""),
+                "provider": rec.get("provider", ""),
+                "model": rec.get("model", ""),
+                "mode": rec.get("mode", "complete"),
+                "status": rec.get("status", "ok"),
+                "attempts": int(rec.get("attempts", 1) or 1),
+                "latencyMs": round(lat, 2),
+                "promptTokens": p_tok,
+                "completionTokens": c_tok,
+                "totalTokens": p_tok + c_tok,
+                "estimated": bool(usage.get("estimated", False)),
+            }
+        )
+    return {
+        "kind": "llm_telemetry",
+        "callCount": len(calls),
+        "totalPromptTokens": prompt_total,
+        "totalCompletionTokens": completion_total,
+        "totalTokens": prompt_total + completion_total,
+        "totalLatencyMs": round(latency_total, 2),
+        "estimated": estimated_any,
+        "calls": calls,
+    }
+
+
 def _agent_steps_with_collaboration(agent_run: AgentRunResult) -> list[Any]:
     entries: list[Any] = [*agent_run.steps]
     entries.extend(
@@ -160,6 +223,9 @@ def _agent_steps_with_collaboration(agent_run: AgentRunResult) -> list[Any]:
         }
         for artifact in agent_run.collaboration_artifacts
     )
+    llm_summary = _summarize_llm_telemetry(getattr(agent_run, "llm_telemetry", None) or [])
+    if llm_summary is not None:
+        entries.append(llm_summary)
     return entries
 
 

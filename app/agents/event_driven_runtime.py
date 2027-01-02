@@ -24,7 +24,7 @@ from app.core.config import Settings
 from app.core.enums import IntentType, RiskLevel
 from app.models.entities import ChatSession, UserAccount
 from app.schemas.dtos import AiMessage
-from app.services.agent_models import AgentModelRegistry
+from app.services.agent_models import AgentModelRegistry, LlmTelemetryCollector
 from app.services.assessment import adjudicate, emergency, unavailable
 from app.services.ai import AiClient, PromptTemplates
 from app.services.knowledge import KnowledgeService, SearchResult
@@ -44,13 +44,19 @@ class EventDrivenAgentRuntimeService(AgentRuntimeService):
     def __init__(self, db: Session, settings: Settings, memory: RedisShortTermMemoryStore | None = None):
         self.db = db
         self.settings = settings
-        self.ai = AiClient(settings)
+        self.telemetry_collector = LlmTelemetryCollector()
+        self.ai = AiClient(settings, telemetry_sink=self.telemetry_collector.record)
         self.knowledge = None
         self.memory = memory or RedisShortTermMemoryStore(settings)
-        self.model_registry = AgentModelRegistry(settings)
+        self.model_registry = AgentModelRegistry(settings, telemetry_sink=self.telemetry_collector.record)
         self.private_memory = AgentPrivateMemory(settings, store=self.memory)
 
     def run(self, user: UserAccount, session: ChatSession, original_input: str, model_input: str) -> AgentRunResult:
+        collector = LlmTelemetryCollector()
+        self.telemetry_collector = collector
+        self.model_registry.telemetry_sink = collector.record
+        if hasattr(self.ai, "telemetry_sink"):
+            self.ai.telemetry_sink = collector.record
         services = AgentRuntimeServices(
             db=self.db,
             settings=self.settings,
@@ -87,9 +93,14 @@ class EventDrivenAgentRuntimeService(AgentRuntimeService):
         )
         registry = AgentRegistry(agents)
         final_board = EventDrivenCoordinator(registry, coordinator_agent, self.settings).run(board)
-        return self._to_result(final_board, user)
+        return self._to_result(final_board, user, collector.snapshot())
 
-    def _to_result(self, board: CollaborationBlackboard, user: UserAccount) -> AgentRunResult:
+    def _to_result(
+        self,
+        board: CollaborationBlackboard,
+        user: UserAccount,
+        llm_telemetry: list[dict[str, Any]] | None = None,
+    ) -> AgentRunResult:
         intent = self._select_intent(board)
         risk = self._select_risk(board)
         context = board.latest_artifact("context")
@@ -130,6 +141,7 @@ class EventDrivenAgentRuntimeService(AgentRuntimeService):
             knowledge_refused=knowledge_refused,
             knowledge_confidence=knowledge_confidence,
             knowledge_refusal_reason=knowledge_refusal_reason,
+            llm_telemetry=list(llm_telemetry or []),
         )
 
     def _select_intent(self, board: CollaborationBlackboard) -> IntentType:

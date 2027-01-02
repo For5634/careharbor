@@ -84,12 +84,40 @@ class ChatService:
                 )
             total_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
             recorded_ttft = ttft_ms if ttft_ms is not None else total_ms
+            stream_ai_telemetry = None if fixed else getattr(self.ai, "last_telemetry", None)
             self.last_stream_telemetry = {
                 "session_id": sid,
                 "harness_ms": harness_ms,
                 "ttft_ms": recorded_ttft,
                 "total_ms": total_ms,
             }
+            trace_stream_payload: dict[str, object] = {
+                "harnessMs": harness_ms,
+                "ttftMs": recorded_ttft,
+                "totalMs": total_ms,
+                "deterministic": bool(fixed),
+            }
+            if isinstance(stream_ai_telemetry, dict):
+                usage = stream_ai_telemetry.get("usage") or {}
+                trace_stream_payload["streamCall"] = {
+                    "agent": "ResponseAgent",
+                    "provider": stream_ai_telemetry.get("provider", ""),
+                    "model": stream_ai_telemetry.get("model", ""),
+                    "mode": "stream",
+                    "status": stream_ai_telemetry.get("status", "ok"),
+                    "attempts": int(stream_ai_telemetry.get("attempts", 1) or 1),
+                    "latencyMs": stream_ai_telemetry.get("latency_ms", 0.0),
+                    "promptTokens": int(usage.get("prompt_tokens", 0) or 0),
+                    "completionTokens": int(usage.get("completion_tokens", 0) or 0),
+                    "totalTokens": int(usage.get("total_tokens", 0) or 0),
+                    "estimated": bool(usage.get("estimated", False)),
+                }
+            if outcome.trace_id is not None and hasattr(self.agent_harness, "record_stream_telemetry"):
+                await run_in_threadpool(
+                    self.agent_harness.record_stream_telemetry,
+                    outcome.trace_id,
+                    trace_stream_payload,
+                )
             METRICS.inc_chat_stream("high_risk" if outcome.risk_level == RiskLevel.HIGH.value else "completed")
             logger.info(
                 "Chat stream telemetry request_id=%s session=%s harness_ms=%.2f ttft_ms=%.2f total_ms=%.2f",

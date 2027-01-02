@@ -73,10 +73,11 @@ class RedisShortTermMemoryStore:
         self.client = None
 
     def load_recent(self, session_public_id: str) -> list[AiMessage]:
-        if self.client is None:
+        client = self.client
+        if client is None:
             return []
         try:
-            return self._read(session_public_id, self.settings.redis_memory_max_messages)
+            return self._read(session_public_id, self.settings.redis_memory_max_messages, client=client)
         except Exception as exc:
             self._handle_runtime_error("read", exc)
             return []
@@ -85,12 +86,13 @@ class RedisShortTermMemoryStore:
         return [self._message_from_row(row) for row in rows]
 
     def append(self, session_public_id: str, role: str, content: str) -> None:
-        if self.client is None:
+        client = self.client
+        if client is None:
             return
         key = self._key(session_public_id)
         payload = self._serialize(role, content)
         try:
-            pipe = self.client.pipeline()
+            pipe = client.pipeline()
             pipe.rpush(key, payload)
             pipe.ltrim(key, -self.settings.redis_memory_max_messages, -1)
             pipe.expire(key, self.settings.redis_memory_ttl_seconds)
@@ -99,22 +101,26 @@ class RedisShortTermMemoryStore:
             self._handle_runtime_error("append", exc)
 
     def replace(self, session_public_id: str, messages: list[AiMessage]) -> None:
-        if self.client is None:
+        client = self.client
+        if client is None:
             return
         key = self._key(session_public_id)
-        pipe = self.client.pipeline()
-        pipe.delete(key)
-        if messages:
-            pipe.rpush(key, *[self._serialize(message.role, message.content) for message in messages])
-            pipe.ltrim(key, -self.settings.redis_memory_max_messages, -1)
-            pipe.expire(key, self.settings.redis_memory_ttl_seconds)
         try:
+            pipe = client.pipeline()
+            pipe.delete(key)
+            if messages:
+                pipe.rpush(key, *[self._serialize(message.role, message.content) for message in messages])
+                pipe.ltrim(key, -self.settings.redis_memory_max_messages, -1)
+                pipe.expire(key, self.settings.redis_memory_ttl_seconds)
             pipe.execute()
         except Exception as exc:
             self._handle_runtime_error("replace", exc)
 
-    def _read(self, session_public_id: str, limit: int) -> list[AiMessage]:
-        raw_items = self.client.lrange(self._key(session_public_id), -limit, -1)
+    def _read(self, session_public_id: str, limit: int, *, client=None) -> list[AiMessage]:
+        active = client if client is not None else self.client
+        if active is None:
+            return []
+        raw_items = active.lrange(self._key(session_public_id), -limit, -1)
         messages = []
         for raw in raw_items:
             try:

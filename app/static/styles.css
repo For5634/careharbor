@@ -1230,6 +1230,181 @@ textarea {
   font-size: 12px;
 }
 
+/* Safe Markdown rendering inside assistant bubbles */
+.bubble.markdown-body {
+  white-space: normal;
+}
+
+.markdown-body .md-p {
+  margin: 0 0 10px;
+}
+
+.markdown-body .md-p:last-child,
+.markdown-body .md-list:last-child,
+.markdown-body .md-code:last-child,
+.markdown-body .md-quote:last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body .md-heading {
+  margin: 12px 0 6px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.markdown-body .md-heading:first-child {
+  margin-top: 0;
+}
+
+.markdown-body .md-list {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+
+.markdown-body .md-list li {
+  margin: 4px 0;
+}
+
+.markdown-body .md-quote {
+  margin: 8px 0 10px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--student);
+  background: #eff7f5;
+  color: #36504b;
+  border-radius: 0 6px 6px 0;
+}
+
+.markdown-body .md-inline-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #e9f0ee;
+  color: #164e63;
+}
+
+.markdown-body .md-code {
+  margin: 8px 0 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #e2e8f0;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.markdown-body .md-link {
+  color: var(--admin);
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+/* Modal dialog for password updates */
+.modal-dialog {
+  width: min(460px, calc(100vw - 24px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.24);
+}
+
+.modal-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+}
+
+.modal-form {
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+/* Filter rows, search inputs, user provisioning, and telemetry chips */
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.filter-row .filter-bar {
+  margin-top: 0;
+}
+
+.filter-search {
+  flex: 1 1 200px;
+  min-width: 180px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.filter-search-full {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.user-create-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.user-create-form select {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+}
+
+.telemetry-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.telemetry-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #f4f7fb;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.telemetry-chip strong {
+  color: var(--admin);
+}
+
 @media (max-width: 1120px) {
   .admin-grid,
   .admin-grid-6 {

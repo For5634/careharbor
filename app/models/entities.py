@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -40,6 +40,9 @@ class UserAccount(Base):
 
 class ChatSession(Base):
     __tablename__ = "chat_sessions"
+    __table_args__ = (
+        Index("ix_chat_sessions_user_updated", "user_id", "updated_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     public_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
@@ -67,6 +70,9 @@ class ChatTurn(Base):
 
 class ChatMessage(Base):
     __tablename__ = "chat_messages"
+    __table_args__ = (
+        Index("ix_chat_messages_session_id_id", "session_id", "id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user_accounts.id"))
@@ -91,6 +97,10 @@ class KnowledgeChunk(Base):
 
 class PsychologicalReport(Base):
     __tablename__ = "psychological_reports"
+    __table_args__ = (
+        Index("ix_psych_reports_risk_created", "risk_level", "created_at"),
+        Index("ix_psych_reports_user_created", "user_id", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user_accounts.id"))
@@ -107,6 +117,9 @@ class PsychologicalReport(Base):
 
 class RiskCase(Base):
     __tablename__ = "risk_cases"
+    __table_args__ = (
+        Index("ix_risk_cases_status_updated", "status", "updated_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     report_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
@@ -156,6 +169,10 @@ class ExcelRecord(Base):
 
 class ToolJob(Base):
     __tablename__ = "tool_jobs"
+    __table_args__ = (
+        Index("ix_tool_jobs_status_run_after", "status", "run_after"),
+        Index("ix_tool_jobs_report_kind_status", "report_id", "kind", "status"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     report_id: Mapped[int] = mapped_column(Integer, index=True)
@@ -184,6 +201,10 @@ class DeadLetterRecord(Base):
 
 class AgentRunTrace(Base):
     __tablename__ = "agent_run_traces"
+    __table_args__ = (
+        Index("ix_agent_traces_risk_created", "risk_level", "created_at"),
+        Index("ix_agent_traces_intent_risk_created", "intent", "risk_level", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user_accounts.id"), index=True)

@@ -90,7 +90,7 @@ flowchart TD
 | **跨模型迁移（BGE-M3）** | 244 题 × 57 块候选库，双问法增量选择（`margin=0.03`） | 原 90 题 **93.52%** · 口语 44 题 **90.91%** · 独立 40 题完整命中 **20/40**（较默认 31 块 `11/40` 显著提升） | [`docs/BENCHMARKS.md#22`](docs/BENCHMARKS.md#22-增量证据选择与-bge-m3-跨模型迁移验证244-题57-块候选库) |
 | **交叉编码器上线评审** | 244 题 × 16 候选（3,904 对），`BAAI/bge-reranker-base` | 实测新题与原题均净退步（原 90 题 `-16.30pp`）且 CUDA 批耗时 27.27s → **科学否决上线** | [`docs/BENCHMARKS.md#3`](docs/BENCHMARKS.md#3-交叉编码器bge-reranker-base负向实验与否决决策复盘) |
 | **Chroma HNSW 并发压测** | 73 向量 × 284 查询，1 / 4 / 8 并发（Chroma 0.5.23） | `ef=100` 相比 `ef=10` 近邻重合率 **98.79% → 100.00%**，8 并发 P95 **17.83 ms** / **458.7 QPS** | [`docs/BENCHMARKS.md#4`](docs/BENCHMARKS.md#4-chroma-hnsw-ef10-vs-ef100-并发延迟qps-与近邻重合率实测) |
-| **真实云端模型 E2E 基准（DeepSeek）** | 30 场景（10 CHAT / 10 CONSULT / 10 RISK）× `deepseek-chat` 串行 vs 并行 | 路由准确 **100%** · 高风险召回 **100% / 0% 误报** · JSON 合法 **100%** · SSE **0 泄露** · P50 `harness_ms` **1,448 → 773 ms（-46.6%）** · P50 `ttft_ms` **2,279 → 1,672 ms（-26.6%）** · 危机硬短路 **14.5 ms** | [`docs/BENCHMARKS.md#51`](docs/BENCHMARKS.md#51-真实云端模型-30-场景端到端实测deepseek-chat--apideepseekcom--compare-parallel) |
+| **真实云端模型 E2E 基准（DeepSeek）** | 30 场景（10 CHAT / 10 CONSULT / 10 RISK）× `deepseek-chat` 串行 vs 并行 | 路由准确 **100%** · 高风险召回 **100% / 0% 误报** · 串并行业务一致 **100.00%** · JSON 合法 **100%** · SSE **0 泄露** · P50 `harness_ms` **1,165 → 716 ms（-38.5%）** · P50 `ttft_ms` **1,847 → 1,452 ms（-21.4%）** · 危机硬短路 **15.2 ms** | [`docs/BENCHMARKS.md#51`](docs/BENCHMARKS.md#51-真实云端模型-30-场景端到端实测deepseek-chat--apideepseekcom--compare-parallel) |
 | **多 Agent 并发离线对照** | 30 场景 E2E（固定 120 ms/call 模拟延迟，排除网络抖动） | 业务一致率 **100.00%** · 总耗时 **1.33x 加速** · P50 `harness_ms` **-47.59%** · P50 `ttft_ms` **-32.04%** | [`docs/BENCHMARKS.md#52`](docs/BENCHMARKS.md#52-离线可复现模拟延迟对照--provider-mock---simulated-llm-delay-ms-120) |
 
 ---
@@ -119,7 +119,7 @@ OPENAI_API_KEY=sk-xxx OPENAI_MODEL=gpt-4o-mini python run_studio.py
 docker build -t careharbor .
 docker run --rm -p 7860:7860 -e STUDIO_MODE=true careharbor
 
-# 一键将最新运行时同步到 Hugging Face Spaces 或 ModelScope 创空间（自动写入 Docker SDK Frontmatter 与 STUDIO_MODE=true）
+# 一键将最新运行时同步到 Hugging Face Spaces 或 ModelScope 创空间（自动识别目标分支 main/master、写入 Docker SDK Frontmatter 与 STUDIO_MODE=true，支持 --dry-run 与 --hf-repo Hub 直传）
 python scripts/sync-studio-demos.py --target hf --dest ../hf-spaces/careharbor-demo --clean --commit --push
 python scripts/sync-studio-demos.py --target modelscope --dest ../modelscope-studios/careharbor-demo --clean --commit --push
 ```
@@ -157,14 +157,15 @@ docker compose up -d --build
 
 ### 关键能力与运维接口
 
-- **学生端（`/student.html`）**：支持 SSE 流式输出、主动停止生成（`AbortController`）、中文 IME 兼容的 `Enter` 发送 / `Shift+Enter` 换行、历史会话列表与刷新自动恢复（`GET /api/sessions/me`、`GET /api/sessions/me/{session_id}`，严格按 `user_id` 隔离且零风险标签泄露）。
+- **学生端（`/student.html`）**：支持 SSE 流式输出、零 XSS 的纯 DOM 节点 Markdown 渲染（支持标题/列表/代码块/安全链接）、主动停止生成（`AbortController`）、中文 IME 兼容的 `Enter` 发送 / `Shift+Enter` 换行、原生 `<dialog>` 在线修改密码、历史会话列表与刷新自动恢复（`GET /api/sessions/me`、`GET /api/sessions/me/{session_id}`，严格按 `user_id` 隔离且零风险标签泄露）。
 - **认证与账号治理**：短时 HMAC-SHA256 Bearer 令牌 + `scrypt` 慢哈希 + 可信反代感知限流（`TRUSTED_PROXY_IPS`）、主动登出服务端吊销（`POST /api/auth/logout`，Redis + 本地 TTL 双层吊销表）、在线改密（`POST /api/auth/change-password`，自动废止旧令牌）以及管理员账号管理（`GET/POST /api/admin/users`）。
-- **可观测与就绪探针**：纯 ASGI `X-Request-ID` 全链路透传、真实数据库/队列就绪探针（`GET /actuator/health`，DB 异常返回 `503 DOWN`）以及管理员可抓取的 Prometheus / JSON 指标端点（`GET /api/admin/metrics`）。
-- **管理员 4 标签页后台（`/admin.html`）**：
-  1. **个案闭环与报告（Cases & Reports）**：一键 **「确认接手」**（`POST /api/admin/cases/{id}/ack`）、跟进记录（`GET/POST /notes`）、加锁原子导出 Excel 台账（`GET /api/admin/excel/download`）与只读会话档案审阅。
-  2. **Agent 协作与 Trace 回放（Agent Traces）**：活跃框架、Agent 角色与 7 个 `SKILL.md` 健康度、**PII 脱敏前后对比**、**黑板事件时间线（含 `durationMs`、`PARALLEL`、`SAFETY_OVERRIDE`）**、RAG 证据与心理评估 JSON。
-  3. **工具治理与队列运维（Tool Outbox & Audit）**：Outbox 队列依赖链与重试进度、策略审计日志与死信一键 **「重试入队」**。
+- **可观测与就绪探针**：纯 ASGI `X-Request-ID` 全链路透传、真实数据库/队列就绪探针（`GET /actuator/health`，DB 异常返回 `503 DOWN`）、LLM 调用耗时与 Token 遥测（`stream_options.include_usage` + `AgentRunTrace` 落库）以及管理员可抓取的 Prometheus / JSON 指标端点（`GET /api/admin/metrics`）。
+- **管理员 5 标签页后台（`/admin.html`）**：
+  1. **个案闭环与报告（Cases & Reports）**：按状态与关键词分诊筛选、一键 **「确认接手」**（`POST /api/admin/cases/{id}/ack`）、跟进记录（`GET/POST /notes`）、加锁原子导出 Excel 台账（`GET /api/admin/excel/download`）与只读会话档案审阅。
+  2. **Agent 协作与 Trace 回放（Agent Traces）**：活跃框架、Agent 角色与 7 个 `SKILL.md` 健康度、按风险/意图/`SAFETY_OVERRIDE`/关键词多维筛选、**LLM & 流式耗时/Token 遥测条（`Harness` / `TTFT` / `Total` / `Tokens`）**、**PII 脱敏前后对比**、**黑板事件时间线**、RAG 证据与心理评估 JSON。
+  3. **工具治理与队列运维（Tool Outbox & Audit）**：按 `PENDING / RUNNING / SUCCESS / SIMULATED / DEAD` 筛选 Outbox 任务与策略审计日志，并支持死信一键 **「重试入队」**。
   4. **RAG 知识库与检索状态（Knowledge Base）**：检索链路遥测卡片、PDF/Markdown/TXT 入库、重建向量索引与快照备份。
+  5. **账号与系统指标（Ops & Users）**：实时展示队列水位、HTTP 路由延迟与 LLM Token 消耗、一键下载 Prometheus 文本指标、查看平台账号并在界面直接新建学生/辅导员账号。
 
 ---
 
@@ -182,8 +183,9 @@ docker compose up -d --build
 | `AGENT_PARALLEL_CLAIMS_ENABLED` | `true` | 是否开启同轮独立非 DB Agent 并行扇出（`UnderstandingAgent` + `SafetyAgent`） |
 | `AGENT_PARALLEL_WORKER_TIMEOUT_SECONDS` | `65` | 并行认领组单 Worker 超时上限（秒），超时或异常安全释放任务且保留已成功的高风险信号 |
 | `AI_PROVIDER` | `ollama` | 模型提供方：`ollama` / `openai` / `mock` |
-| `AI_MAX_RETRIES` | `2` | OpenAI / Ollama 针对 `429/5xx` 与网络超时的指数退避最大重试次数 |
-| `DATABASE_URL` | `mysql+pymysql://...` | 关系数据库地址（支持 MySQL 8 与 SQLite WAL，生产建议使用 Alembic 迁移） |
+| `AI_CLASSIFIER_TEMPERATURE` | `0.0` | 分类 / 风险评估 / 上下文改写等确定性 Agent 默认温度（`ResponseAgent` 保持 `AI_TEMPERATURE=0.35`） |
+| `AI_MAX_RETRIES` | `2` | OpenAI / Ollama 针对 `429/5xx`（含 `Retry-After` 与抖动退避）及网络超时的最大重试次数 |
+| `DATABASE_URL` | `mysql+pymysql://...` | 关系数据库地址（支持 MySQL 8 与 SQLite WAL，含 Alembic `0001` 初始结构 + `0002` 热查询复合索引） |
 | `MYSQL_PASSWORD` / `REDIS_PASSWORD` | `careharbor` / 空 | Docker Compose 数据库与 Redis 密码参数（宿主机端口仅绑定 `127.0.0.1`） |
 | `REDIS_URL` | `redis://127.0.0.1:6379/0` | 短期记忆、Agent 私有记忆与登出 Token 吊销存储（进程级连接池 + 失败熔断，不可达时自动回退） |
 | `KNOWLEDGE_VECTOR_ENABLED` | `true` | 是否启用 Chroma 稠密向量检索；关闭或不可用时自动降级 BM25 + 主题重排 |
@@ -198,13 +200,13 @@ docker compose up -d --build
 ## 数据库迁移、测试与基准评测命令
 
 ```bash
-# 1. Alembic 数据库版本迁移（支持 SQLite 与 MySQL 8，含 agent_run_traces MEDIUMTEXT）
+# 1. Alembic 数据库版本迁移（支持 SQLite 与 MySQL 8，含 agent_run_traces MEDIUMTEXT 与 9 个热查询复合索引）
 alembic upgrade head
 
-# 2. 全量单元测试、Alembic 零漂移测试与评测套件单测（174+ 用例）
+# 2. 全量单元测试、Alembic 零漂移测试与评测套件单测（180+ 用例）
 python -m pytest tests app/eval_suite/tests -v --ignore=tests/test_playwright_e2e.py
 
-# 3. 真实浏览器端到端 UI 测试（Playwright Chromium：登录/SSE/停止生成/RBAC/管理员 4 标签页）
+# 3. 真实浏览器端到端 UI 测试（Playwright Chromium：登录/Markdown/改密/SSE/停止生成/RBAC/管理员 5 标签页）
 CAREHARBOR_E2E_REQUIRED=1 python -m pytest tests/test_playwright_e2e.py -v
 
 # 4. 真实 MySQL 8 + Redis 7 集成测试（CI services 自动运行，本地需先启动 MySQL/Redis）

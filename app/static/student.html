@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CareHarbor 学生端</title>
-  <link rel="stylesheet" href="/styles.css?v=careharbor-v2">
+  <link rel="stylesheet" href="/styles.css?v=careharbor-v3">
 </head>
 <body class="student-page">
   <header class="topbar">
@@ -22,6 +22,7 @@
         <strong id="activeAccount">学生</strong>
         <span>学生端</span>
       </div>
+      <button id="changePasswordBtn" class="ghost" type="button">修改密码</button>
       <button id="switchAccount" class="dark-btn" type="button">退出</button>
     </div>
   </header>
@@ -80,6 +81,35 @@
     </section>
   </main>
 
-  <script src="/student.js?v=careharbor-v2"></script>
+  <dialog id="passwordDialog" class="modal-dialog" aria-labelledby="passwordDialogTitle">
+    <form id="passwordForm" class="modal-form">
+      <div class="modal-head">
+        <div>
+          <p class="panel-label">ACCOUNT SECURITY</p>
+          <h2 id="passwordDialogTitle">修改登录密码</h2>
+        </div>
+        <button id="closePasswordDialog" class="ghost btn-sm" type="button">关闭</button>
+      </div>
+      <label class="field">
+        <span>当前密码</span>
+        <input id="currentPasswordInput" type="password" autocomplete="current-password" required>
+      </label>
+      <label class="field">
+        <span>新密码（至少 8 位，生产环境至少 12 位）</span>
+        <input id="newPasswordInput" type="password" autocomplete="new-password" minlength="8" required>
+      </label>
+      <label class="field">
+        <span>确认新密码</span>
+        <input id="confirmPasswordInput" type="password" autocomplete="new-password" minlength="8" required>
+      </label>
+      <p id="passwordStatus" class="hint" role="status"></p>
+      <div class="modal-actions">
+        <button id="cancelPasswordBtn" class="ghost" type="button">取消</button>
+        <button id="submitPasswordBtn" class="primary" type="submit">确认修改</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/student.js?v=careharbor-v3"></script>
 </body>
 </html>

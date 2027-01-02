@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+import logging
 from typing import Protocol
 
 from app.agents.events import AgentTask, AgentTurnResult, CollaborationBlackboard
+
+logger = logging.getLogger(__name__)
 
 
 class AgentCapability(str, Enum):
@@ -64,7 +67,11 @@ class AgentRegistry:
         for agent in self._agents:
             if not self._has_required_capability(agent, task):
                 continue
-            decision = agent.decide(task, board)
+            try:
+                decision = agent.decide(task, board)
+            except Exception as exc:
+                logger.warning("Agent %s decide() failed (%s): %s", agent.profile.name, type(exc).__name__, exc)
+                continue
             if decision.claim:
                 candidates.append(AgentCandidate(agent, decision))
         return sorted(candidates, key=lambda item: item.decision.confidence, reverse=True)

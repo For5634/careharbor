@@ -2,17 +2,21 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import inspect
 import json
 import logging
+import random
+import re
 import threading
 import time
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 import weakref
 
 import httpx
 
 from app.core.config import Settings
 from app.core.enums import IntentType, RiskLevel
+from app.core.observability import METRICS
 from app.schemas.dtos import AiMessage
 
 logger = logging.getLogger(__name__)
@@ -192,10 +196,76 @@ def _build_usage(
     }
 
 
+_INTENT_LABEL_RE = re.compile(r"\b(RISK|CONSULT|CHAT)\b", re.IGNORECASE)
+
+
+def parse_intent_label(raw: str) -> IntentType | None:
+    match = _INTENT_LABEL_RE.search(raw or "")
+    if not match:
+        return None
+    return IntentType(match.group(1).upper())
+
+
+def complete_with_options(
+    client: Any,
+    messages: list[AiMessage],
+    *,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    json_mode: bool = False,
+) -> str:
+    """Call client.complete() with optional kwargs while staying compatible with test doubles."""
+    complete_fn = client.complete
+    try:
+        sig = inspect.signature(complete_fn)
+        params = sig.parameters
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        kwargs: dict[str, Any] = {}
+        if temperature is not None and (has_var_kw or "temperature" in params):
+            kwargs["temperature"] = temperature
+        if max_tokens is not None and (has_var_kw or "max_tokens" in params):
+            kwargs["max_tokens"] = max_tokens
+        if json_mode and (has_var_kw or "json_mode" in params):
+            kwargs["json_mode"] = True
+        return complete_fn(messages, **kwargs)
+    except (TypeError, ValueError):
+        return complete_fn(messages)
+
+
+def _compute_retry_delay(
+    backoff: float,
+    attempt: int,
+    retry_after_header: str | None = None,
+    *,
+    jitter: bool = True,
+) -> float:
+    if retry_after_header:
+        try:
+            parsed = float(retry_after_header.strip())
+            if parsed > 0:
+                return min(10.0, parsed)
+        except ValueError:
+            pass
+    base = max(0.0, backoff) * (2 ** attempt)
+    if base <= 0 or not jitter:
+        return base
+    return round(base * random.uniform(0.85, 1.15), 3)
+
+
 class AiClient:
-    def __init__(self, settings: Settings, retry_backoff_seconds: float | None = None):
+    def __init__(
+        self,
+        settings: Settings,
+        retry_backoff_seconds: float | None = None,
+        *,
+        agent_name: str = "",
+        telemetry_sink: Callable[[dict[str, Any]], None] | None = None,
+    ):
         self.settings = settings
         self.retry_backoff_seconds = retry_backoff_seconds
+        self._retry_jitter = retry_backoff_seconds is None
+        self.agent_name = agent_name
+        self.telemetry_sink = telemetry_sink
         self.last_telemetry: dict[str, Any] | None = None
 
     @staticmethod
@@ -210,6 +280,9 @@ class AiClient:
             else float(getattr(self.settings, "ai_retry_backoff_seconds", 0.5))
         )
         return max_retries, max(0.0, backoff)
+
+    def _request_timeout(self) -> float:
+        return max(5.0, float(getattr(self.settings, "ai_request_timeout_seconds", 60.0)))
 
     @staticmethod
     def _sync_post(
@@ -235,23 +308,47 @@ class AiClient:
         output_text: str,
         raw_usage: dict[str, Any] | None = None,
         attempts: int = 1,
+        status: str = "ok",
+        error_type: str = "",
     ) -> dict[str, Any]:
         latency_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
         usage = _build_usage(messages, output_text, raw_usage)
         telemetry = {
+            "agent": self.agent_name or "",
             "provider": provider,
             "model": model,
             "mode": mode,
+            "status": status,
+            "error_type": error_type,
             "latency_ms": latency_ms,
             "attempts": attempts,
             "usage": usage,
         }
         self.last_telemetry = telemetry
+        try:
+            METRICS.observe_llm(
+                provider=provider,
+                model=model,
+                mode=mode,
+                status=status,
+                latency_ms=latency_ms,
+                prompt_tokens=int(usage.get("prompt_tokens", 0)),
+                completion_tokens=int(usage.get("completion_tokens", 0)),
+            )
+        except Exception:
+            pass
+        if self.telemetry_sink is not None:
+            try:
+                self.telemetry_sink(telemetry)
+            except Exception:
+                pass
         logger.debug(
-            "AI call provider=%s model=%s mode=%s latency_ms=%.2f attempts=%d total_tokens=%d estimated=%s",
+            "AI call agent=%s provider=%s model=%s mode=%s status=%s latency_ms=%.2f attempts=%d total_tokens=%d estimated=%s",
+            self.agent_name or "-",
             provider,
             model,
             mode,
+            status,
             latency_ms,
             attempts,
             usage["total_tokens"],
@@ -259,12 +356,31 @@ class AiClient:
         )
         return telemetry
 
-    def complete(self, messages: list[AiMessage]) -> str:
+    def complete(
+        self,
+        messages: list[AiMessage],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        json_mode: bool = False,
+    ) -> str:
         provider = self.settings.ai_provider.lower()
         if provider == "ollama":
-            return self._ollama(messages, stream=False)
+            return self._ollama(
+                messages,
+                stream=False,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                json_mode=json_mode,
+            )
         if provider == "openai":
-            return self._openai(messages, stream=False)
+            return self._openai(
+                messages,
+                stream=False,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                json_mode=json_mode,
+            )
         started_at = time.perf_counter()
         text = self._mock(messages)
         self._record_telemetry("mock", "mock", "complete", started_at, messages, text)
@@ -286,56 +402,86 @@ class AiClient:
             yield chunk
         self._record_telemetry("mock", "mock", "stream", started_at, messages, text)
 
-    def _ollama(self, messages: list[AiMessage], stream: bool) -> str:
+    def _ollama(
+        self,
+        messages: list[AiMessage],
+        stream: bool,
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        json_mode: bool = False,
+    ) -> str:
         started_at = time.perf_counter()
         base_url = self._normalize_base_url(self.settings.ollama_base_url)
         url = f"{base_url}/api/chat"
-        payload = {
+        eff_temp = self.settings.ai_temperature if temperature is None else temperature
+        eff_max = self.settings.ai_max_tokens if max_tokens is None else max_tokens
+        payload: dict[str, Any] = {
             "model": self.settings.ollama_model,
             "messages": [m.model_dump() for m in messages],
             "stream": stream,
-            "options": {"temperature": self.settings.ai_temperature, "num_predict": self.settings.ai_max_tokens},
+            "options": {"temperature": eff_temp, "num_predict": eff_max},
         }
+        if json_mode:
+            payload["format"] = "json"
         max_retries, backoff = self._retry_config()
-        for attempt in range(max_retries + 1):
-            try:
-                response = self._sync_post(url, json=payload, timeout=60.0, trust_env=False)
-            except (httpx.TimeoutException, httpx.TransportError) as exc:
-                if attempt >= max_retries:
-                    raise
-                delay = backoff * (2 ** attempt)
-                logger.warning("Ollama request error (%s), retry %d/%d in %.2fs", type(exc).__name__, attempt + 1, max_retries, delay)
-                if delay > 0:
-                    time.sleep(delay)
-                continue
-            if response.status_code in RETRYABLE_STATUS_CODES and attempt < max_retries:
-                delay = backoff * (2 ** attempt)
-                logger.warning("Ollama returned HTTP %d, retry %d/%d in %.2fs", response.status_code, attempt + 1, max_retries, delay)
-                if delay > 0:
-                    time.sleep(delay)
-                continue
-            response.raise_for_status()
-            body = response.json()
-            if body.get("error"):
-                raise RuntimeError(f"Ollama error: {body['error']}")
-            content = (body.get("message") or {}).get("content", "")
-            raw_usage = {
-                key: body[key]
-                for key in ("prompt_eval_count", "eval_count")
-                if key in body
-            } or None
+        timeout = self._request_timeout()
+        attempts_used = 1
+        try:
+            for attempt in range(max_retries + 1):
+                attempts_used = attempt + 1
+                try:
+                    response = self._sync_post(url, json=payload, timeout=timeout, trust_env=False)
+                except (httpx.TimeoutException, httpx.TransportError) as exc:
+                    if attempt >= max_retries:
+                        raise
+                    delay = _compute_retry_delay(backoff, attempt, jitter=self._retry_jitter)
+                    logger.warning("Ollama request error (%s), retry %d/%d in %.2fs", type(exc).__name__, attempt + 1, max_retries, delay)
+                    if delay > 0:
+                        time.sleep(delay)
+                    continue
+                if response.status_code in RETRYABLE_STATUS_CODES and attempt < max_retries:
+                    retry_after = getattr(response, "headers", {}).get("retry-after") if getattr(response, "headers", None) else None
+                    delay = _compute_retry_delay(backoff, attempt, retry_after, jitter=self._retry_jitter)
+                    logger.warning("Ollama returned HTTP %d, retry %d/%d in %.2fs", response.status_code, attempt + 1, max_retries, delay)
+                    if delay > 0:
+                        time.sleep(delay)
+                    continue
+                response.raise_for_status()
+                body = response.json()
+                if body.get("error"):
+                    raise RuntimeError(f"Ollama error: {body['error']}")
+                content = (body.get("message") or {}).get("content", "")
+                raw_usage = {
+                    key: body[key]
+                    for key in ("prompt_eval_count", "eval_count")
+                    if key in body
+                } or None
+                self._record_telemetry(
+                    "ollama",
+                    self.settings.ollama_model,
+                    "complete",
+                    started_at,
+                    messages,
+                    content,
+                    raw_usage=raw_usage,
+                    attempts=attempts_used,
+                )
+                return content
+            raise RuntimeError("Ollama request failed after retries")  # pragma: no cover
+        except Exception as exc:
             self._record_telemetry(
                 "ollama",
                 self.settings.ollama_model,
                 "complete",
                 started_at,
                 messages,
-                content,
-                raw_usage=raw_usage,
-                attempts=attempt + 1,
+                "",
+                attempts=attempts_used,
+                status="error",
+                error_type=type(exc).__name__,
             )
-            return content
-        raise RuntimeError("Ollama request failed after retries")  # pragma: no cover
+            raise
 
     async def _ollama_stream(self, messages: list[AiMessage]):
         started_at = time.perf_counter()
@@ -351,6 +497,8 @@ class AiClient:
         chunks: list[str] = []
         raw_usage: dict[str, Any] | None = None
         attempts_used = 1
+        stream_status = "ok"
+        error_type = ""
         try:
             async with _acquire_async_http_client(trust_env=False) as client:
                 for attempt in range(max_retries + 1):
@@ -360,7 +508,8 @@ class AiClient:
                         async with client.stream("POST", url, json=payload) as response:
                             status_code = getattr(response, "status_code", 200)
                             if status_code in RETRYABLE_STATUS_CODES and attempt < max_retries and not chunks:
-                                retry_delay = backoff * (2 ** attempt)
+                                retry_after = getattr(response, "headers", {}).get("retry-after") if getattr(response, "headers", None) else None
+                                retry_delay = _compute_retry_delay(backoff, attempt, retry_after, jitter=self._retry_jitter)
                                 logger.warning(
                                     "Ollama stream returned HTTP %d before first token, retry %d/%d in %.2fs",
                                     status_code,
@@ -373,7 +522,11 @@ class AiClient:
                                 async for line in response.aiter_lines():
                                     if not line:
                                         continue
-                                    data = json.loads(line)
+                                    try:
+                                        data = json.loads(line)
+                                    except json.JSONDecodeError:
+                                        logger.warning("Skipping malformed Ollama stream JSON line")
+                                        continue
                                     if data.get("error"):
                                         raise RuntimeError(f"Ollama stream error: {data['error']}")
                                     if "prompt_eval_count" in data or "eval_count" in data:
@@ -390,7 +543,7 @@ class AiClient:
                     except (httpx.TimeoutException, httpx.TransportError) as exc:
                         if chunks or attempt >= max_retries:
                             raise
-                        retry_delay = backoff * (2 ** attempt)
+                        retry_delay = _compute_retry_delay(backoff, attempt, jitter=self._retry_jitter)
                         logger.warning(
                             "Ollama stream connect error (%s) before first token, retry %d/%d in %.2fs",
                             type(exc).__name__,
@@ -402,6 +555,10 @@ class AiClient:
                         if retry_delay > 0:
                             await asyncio.sleep(retry_delay)
                         continue
+        except Exception as exc:
+            stream_status = "error"
+            error_type = type(exc).__name__
+            raise
         finally:
             self._record_telemetry(
                 "ollama",
@@ -412,99 +569,146 @@ class AiClient:
                 "".join(chunks),
                 raw_usage=raw_usage,
                 attempts=attempts_used,
+                status=stream_status,
+                error_type=error_type,
             )
 
-    def _openai(self, messages: list[AiMessage], stream: bool) -> str:
+    def _openai(
+        self,
+        messages: list[AiMessage],
+        stream: bool,
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        json_mode: bool = False,
+    ) -> str:
         started_at = time.perf_counter()
         base_url = self._normalize_base_url(self.settings.openai_base_url)
         url = f"{base_url}/chat/completions"
         headers = {"Authorization": f"Bearer {self.settings.openai_api_key}"}
-        payload = {
+        eff_temp = self.settings.ai_temperature if temperature is None else temperature
+        eff_max = self.settings.ai_max_tokens if max_tokens is None else max_tokens
+        payload: dict[str, Any] = {
             "model": self.settings.openai_model,
             "messages": [m.model_dump() for m in messages],
-            "temperature": self.settings.ai_temperature,
-            "max_tokens": self.settings.ai_max_tokens,
+            "temperature": eff_temp,
+            "max_tokens": eff_max,
             "stream": stream,
         }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
         max_retries, backoff = self._retry_config()
+        timeout = self._request_timeout()
+        attempts_used = 1
+        try:
+            for attempt in range(max_retries + 1):
+                attempts_used = attempt + 1
+                try:
+                    response = self._sync_post(url, headers=headers, json=payload, timeout=timeout, trust_env=True)
+                except (httpx.TimeoutException, httpx.TransportError) as exc:
+                    if attempt >= max_retries:
+                        raise
+                    delay = _compute_retry_delay(backoff, attempt, jitter=self._retry_jitter)
+                    logger.warning(
+                        "OpenAI request error (%s), retry %d/%d in %.2fs",
+                        type(exc).__name__,
+                        attempt + 1,
+                        max_retries,
+                        delay,
+                    )
+                    if delay > 0:
+                        time.sleep(delay)
+                    continue
 
-        for attempt in range(max_retries + 1):
-            try:
-                response = self._sync_post(url, headers=headers, json=payload, timeout=60.0, trust_env=True)
-            except (httpx.TimeoutException, httpx.TransportError) as exc:
-                if attempt >= max_retries:
-                    raise
-                delay = backoff * (2 ** attempt)
-                logger.warning(
-                    "OpenAI request error (%s), retry %d/%d in %.2fs",
-                    type(exc).__name__,
-                    attempt + 1,
-                    max_retries,
-                    delay,
+                if response.status_code == 400 and "response_format" in payload:
+                    # Compatibility fallback for gateways that do not support response_format.
+                    payload.pop("response_format", None)
+                    response = self._sync_post(url, headers=headers, json=payload, timeout=timeout, trust_env=True)
+
+                if response.status_code in RETRYABLE_STATUS_CODES and attempt < max_retries:
+                    retry_after = getattr(response, "headers", {}).get("retry-after") if getattr(response, "headers", None) else None
+                    delay = _compute_retry_delay(backoff, attempt, retry_after, jitter=self._retry_jitter)
+                    logger.warning(
+                        "OpenAI returned HTTP %d, retry %d/%d in %.2fs",
+                        response.status_code,
+                        attempt + 1,
+                        max_retries,
+                        delay,
+                    )
+                    if delay > 0:
+                        time.sleep(delay)
+                    continue
+
+                response.raise_for_status()
+                body = response.json()
+                choices = body.get("choices") or []
+                if not choices:
+                    raise RuntimeError("OpenAI response contained empty choices")
+                content = (choices[0].get("message") or {}).get("content") or ""
+                self._record_telemetry(
+                    "openai",
+                    self.settings.openai_model,
+                    "complete",
+                    started_at,
+                    messages,
+                    content,
+                    raw_usage=body.get("usage"),
+                    attempts=attempts_used,
                 )
-                if delay > 0:
-                    time.sleep(delay)
-                continue
+                return content
 
-            if response.status_code in RETRYABLE_STATUS_CODES and attempt < max_retries:
-                delay = backoff * (2 ** attempt)
-                logger.warning(
-                    "OpenAI returned HTTP %d, retry %d/%d in %.2fs",
-                    response.status_code,
-                    attempt + 1,
-                    max_retries,
-                    delay,
-                )
-                if delay > 0:
-                    time.sleep(delay)
-                continue
-
-            response.raise_for_status()
-            body = response.json()
-            choices = body.get("choices") or []
-            if not choices:
-                raise RuntimeError("OpenAI response contained empty choices")
-            content = (choices[0].get("message") or {}).get("content") or ""
+            raise RuntimeError("OpenAI request failed after retries")  # pragma: no cover
+        except Exception as exc:
             self._record_telemetry(
                 "openai",
                 self.settings.openai_model,
                 "complete",
                 started_at,
                 messages,
-                content,
-                raw_usage=body.get("usage"),
-                attempts=attempt + 1,
+                "",
+                attempts=attempts_used,
+                status="error",
+                error_type=type(exc).__name__,
             )
-            return content
-
-        raise RuntimeError("OpenAI request failed after retries")  # pragma: no cover
+            raise
 
     async def _openai_stream(self, messages: list[AiMessage]):
         started_at = time.perf_counter()
         base_url = self._normalize_base_url(self.settings.openai_base_url)
         url = f"{base_url}/chat/completions"
         headers = {"Authorization": f"Bearer {self.settings.openai_api_key}"}
-        payload = {
+        payload: dict[str, Any] = {
             "model": self.settings.openai_model,
             "messages": [m.model_dump() for m in messages],
             "temperature": self.settings.ai_temperature,
             "max_tokens": self.settings.ai_max_tokens,
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
         max_retries, backoff = self._retry_config()
         chunks: list[str] = []
         raw_usage: dict[str, Any] | None = None
         attempts_used = 1
+        stream_status = "ok"
+        error_type = ""
+        downgraded_stream_options = False
         try:
             async with _acquire_async_http_client(trust_env=True) as client:
-                for attempt in range(max_retries + 1):
+                attempt = 0
+                while True:
                     attempts_used = attempt + 1
                     retry_delay: float | None = None
+                    downgraded_now = False
                     try:
                         async with client.stream("POST", url, headers=headers, json=payload) as response:
                             status_code = getattr(response, "status_code", 200)
-                            if status_code in RETRYABLE_STATUS_CODES and attempt < max_retries and not chunks:
-                                retry_delay = backoff * (2 ** attempt)
+                            if status_code == 400 and "stream_options" in payload and not chunks and not downgraded_stream_options:
+                                payload.pop("stream_options", None)
+                                downgraded_stream_options = True
+                                downgraded_now = True
+                            elif status_code in RETRYABLE_STATUS_CODES and attempt < max_retries and not chunks:
+                                retry_after = getattr(response, "headers", {}).get("retry-after") if getattr(response, "headers", None) else None
+                                retry_delay = _compute_retry_delay(backoff, attempt, retry_after, jitter=self._retry_jitter)
                                 logger.warning(
                                     "OpenAI stream returned HTTP %d before first token, retry %d/%d in %.2fs",
                                     status_code,
@@ -522,7 +726,11 @@ class AiClient:
                                         continue
                                     if raw == "[DONE]":
                                         break
-                                    data = json.loads(raw)
+                                    try:
+                                        data = json.loads(raw)
+                                    except json.JSONDecodeError:
+                                        logger.warning("Skipping malformed OpenAI SSE JSON frame")
+                                        continue
                                     if data.get("error"):
                                         raise RuntimeError(f"OpenAI stream error: {data['error']}")
                                     if isinstance(data.get("usage"), dict) and data["usage"]:
@@ -539,7 +747,7 @@ class AiClient:
                     except (httpx.TimeoutException, httpx.TransportError) as exc:
                         if chunks or attempt >= max_retries:
                             raise
-                        retry_delay = backoff * (2 ** attempt)
+                        retry_delay = _compute_retry_delay(backoff, attempt, jitter=self._retry_jitter)
                         logger.warning(
                             "OpenAI stream connect error (%s) before first token, retry %d/%d in %.2fs",
                             type(exc).__name__,
@@ -547,10 +755,18 @@ class AiClient:
                             max_retries,
                             retry_delay,
                         )
+                    if downgraded_now:
+                        continue
                     if retry_delay is not None:
+                        attempt += 1
                         if retry_delay > 0:
                             await asyncio.sleep(retry_delay)
                         continue
+                    break
+        except Exception as exc:
+            stream_status = "error"
+            error_type = type(exc).__name__
+            raise
         finally:
             self._record_telemetry(
                 "openai",
@@ -561,6 +777,8 @@ class AiClient:
                 "".join(chunks),
                 raw_usage=raw_usage,
                 attempts=attempts_used,
+                status=stream_status,
+                error_type=error_type,
             )
 
     def _mock(self, messages: list[AiMessage]) -> str:

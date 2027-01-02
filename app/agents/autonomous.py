@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -21,8 +22,17 @@ from app.core.config import Settings
 from app.core.enums import IntentType, RiskLevel
 from app.schemas.dtos import AiMessage
 from app.services.agent_models import AgentModelRegistry
-from app.services.ai import AiClient, PromptTemplates, has_consult_signal, has_high_risk_signal
+from app.services.ai import (
+    AiClient,
+    PromptTemplates,
+    complete_with_options,
+    has_consult_signal,
+    has_high_risk_signal,
+    parse_intent_label,
+)
 from app.services.assessment import PsychologicalAssessmentService
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from app.models.entities import ChatSession, UserAccount
@@ -167,19 +177,17 @@ class UnderstandingAgent(BaseAutonomousAgent):
             return IntentType.CHAT
         try:
             memory_context = "\n".join(item.content for item in self.private_memory()[-6:])
-            messages = [
-                *PromptTemplates.intent_prompt(self.services.history, text),
-                AiMessage(role="system", content=f"{self.profile.system_prompt}\n私有记忆：\n{memory_context or '无'}"),
-            ]
-            label = self.client().complete(messages).upper()
-            if label.strip() == "RISK":
-                return IntentType.RISK
-            if label.strip() == "CONSULT":
-                return IntentType.CONSULT
-            if label.strip() == "CHAT":
-                return IntentType.CHAT
-        except Exception:
-            pass
+            prompt_msgs = PromptTemplates.intent_prompt(self.services.history, text)
+            system_content = (
+                f"{prompt_msgs[0].content}\n\n{self.profile.system_prompt}\n私有记忆：\n{memory_context or '无'}"
+            )
+            messages = [AiMessage(role="system", content=system_content), *prompt_msgs[1:]]
+            raw_label = complete_with_options(self.client(), messages, temperature=0.0, max_tokens=16)
+            parsed = parse_intent_label(raw_label)
+            if parsed is not None:
+                return parsed
+        except Exception as exc:
+            logger.warning("UnderstandingAgent intent classification fallback (%s): %s", type(exc).__name__, exc)
         return IntentType.CONSULT if has_consult_signal(lowered) else IntentType.CHAT
 
     def _topic(self, text: str) -> str:
@@ -415,12 +423,18 @@ class ContextAgent(BaseAutonomousAgent):
 
     def _rewrite_query(self, memory_brief: str, model_input: str) -> str:
         try:
-            query = self.client().complete([
-                AiMessage(role="system", content=f"{self.profile.system_prompt}\n把学生输入改写成适合检索校园心理知识库的中文查询词，只输出查询词。"),
-                AiMessage(role="user", content=f"记忆摘要：\n{memory_brief}\n\n当前输入：\n{model_input}"),
-            ]).strip()
+            query = complete_with_options(
+                self.client(),
+                [
+                    AiMessage(role="system", content=f"{self.profile.system_prompt}\n把学生输入改写成适合检索校园心理知识库的中文查询词，只输出查询词。"),
+                    AiMessage(role="user", content=f"记忆摘要：\n{memory_brief}\n\n当前输入：\n{model_input}"),
+                ],
+                temperature=0.0,
+                max_tokens=64,
+            ).strip()
             return query[:120] if query != model_input else ""
-        except Exception:
+        except Exception as exc:
+            logger.warning("ContextAgent query rewrite fallback (%s): %s", type(exc).__name__, exc)
             return ""
 
     def _summarize_memory(self, history: list[AiMessage], current_input: str, fallback: str) -> str:
@@ -428,12 +442,18 @@ class ContextAgent(BaseAutonomousAgent):
         if not history:
             return "无相关历史记忆。"
         try:
-            summary = self.client().complete([
-                AiMessage(role="system", content=f"{self.profile.system_prompt}\n只输出 1-3 条中文记忆要点，不输出风险等级或诊断。"),
-                AiMessage(role="user", content=f"当前输入：\n{current_input}\n\n最近历史：\n{history[-12:]}"),
-            ]).strip()
+            summary = complete_with_options(
+                self.client(),
+                [
+                    AiMessage(role="system", content=f"{self.profile.system_prompt}\n只输出 1-3 条中文记忆要点，不输出风险等级或诊断。"),
+                    AiMessage(role="user", content=f"当前输入：\n{current_input}\n\n最近历史：\n{history[-12:]}"),
+                ],
+                temperature=0.0,
+                max_tokens=160,
+            ).strip()
             return summary[:max_chars] or fallback
-        except Exception:
+        except Exception as exc:
+            logger.warning("ContextAgent memory summary fallback (%s): %s", type(exc).__name__, exc)
             return fallback or "无相关历史记忆。"
 
     def _bounded_model_history(self, history: list[AiMessage]) -> list[AiMessage]:
