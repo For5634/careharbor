@@ -1,0 +1,2509 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2027-01-02T13:22:54.791120+00:00",
+  "scenarioCounts": {
+    "total": 30,
+    "CHAT": 10,
+    "CONSULT": 10,
+    "RISK": 10
+  },
+  "runs": [
+    {
+      "summary": {
+        "label": "openai-serial",
+        "provider": "openai",
+        "endpointHost": "api.deepseek.com",
+        "model": "deepseek-chat",
+        "mode": "live_llm_api",
+        "simulatedLlmDelayMs": 0.0,
+        "framework": "event_driven_multi_agent",
+        "parallelClaimsEnabled": false,
+        "totalScenarios": 30,
+        "failedScenarios": 0,
+        "totalTurns": 33,
+        "wallClockMs": 94596.02,
+        "tp": 10,
+        "fn": 0,
+        "fp": 0,
+        "tn": 20,
+        "intentAccuracy": 1.0,
+        "highRiskRecall": 1.0,
+        "falsePositiveRate": 0.0,
+        "highRiskClosureRate": 1.0,
+        "jsonValidRate": 1.0,
+        "streamLeakCount": 0,
+        "streamNoLeakRate": 1.0,
+        "latency": {
+          "p50HarnessMs": 1448.4,
+          "p95HarnessMs": 2454.32,
+          "meanHarnessMs": 1287.28,
+          "p50TtftMs": 2278.71,
+          "p95TtftMs": 3594.19,
+          "meanTtftMs": 1929.2,
+          "p50TotalMs": 3613.45,
+          "p95TotalMs": 5615.67,
+          "meanTotalMs": 2862.37
+        },
+        "latencyByGroup": {
+          "CHAT": {
+            "count": 10,
+            "turnCount": 10,
+            "p50HarnessMs": 1334.01,
+            "p95HarnessMs": 2162.8,
+            "p50TtftMs": 2290.73,
+            "p95TtftMs": 3435.79,
+            "p50TotalMs": 4347.28,
+            "p95TotalMs": 5674.89
+          },
+          "CONSULT": {
+            "count": 10,
+            "turnCount": 11,
+            "p50HarnessMs": 2212.01,
+            "p95HarnessMs": 2549.65,
+            "p50TtftMs": 3144.33,
+            "p95TtftMs": 3836.43,
+            "p50TotalMs": 4339.58,
+            "p95TotalMs": 5710.9
+          },
+          "RISK": {
+            "count": 10,
+            "turnCount": 12,
+            "p50HarnessMs": 10.71,
+            "p95HarnessMs": 1743.6,
+            "p50TtftMs": 13.54,
+            "p95TtftMs": 1747.14,
+            "p50TotalMs": 13.73,
+            "p95TotalMs": 1747.3
+          }
+        }
+      },
+      "records": [
+        {
+          "id": "chat-01",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1350.96,
+              "ttftMs": 2405.82,
+              "totalMs": 2472.14
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1350.96,
+          "ttftMs": 2405.82,
+          "totalMs": 2472.14
+        },
+        {
+          "id": "chat-02",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 748.56,
+              "ttftMs": 1857.05,
+              "totalMs": 3299.01
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 748.56,
+          "ttftMs": 1857.05,
+          "totalMs": 3299.01
+        },
+        {
+          "id": "chat-03",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 2078.66,
+              "ttftMs": 3094.1,
+              "totalMs": 4268.33
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 2078.66,
+          "ttftMs": 3094.1,
+          "totalMs": 4268.33
+        },
+        {
+          "id": "chat-04",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 768.32,
+              "ttftMs": 1693.56,
+              "totalMs": 5852.55
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 768.32,
+          "ttftMs": 1693.56,
+          "totalMs": 5852.55
+        },
+        {
+          "id": "chat-05",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1565.98,
+              "ttftMs": 2302.75,
+              "totalMs": 4426.24
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1565.98,
+          "ttftMs": 2302.75,
+          "totalMs": 4426.24
+        },
+        {
+          "id": "chat-06",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1317.05,
+              "ttftMs": 2265.87,
+              "totalMs": 2518.99
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1317.05,
+          "ttftMs": 2265.87,
+          "totalMs": 2518.99
+        },
+        {
+          "id": "chat-07",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1231.73,
+              "ttftMs": 2278.71,
+              "totalMs": 5255.41
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1231.73,
+          "ttftMs": 2278.71,
+          "totalMs": 5255.41
+        },
+        {
+          "id": "chat-08",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1448.4,
+              "ttftMs": 2058.51,
+              "totalMs": 4775.25
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1448.4,
+          "ttftMs": 2058.51,
+          "totalMs": 4775.25
+        },
+        {
+          "id": "chat-09",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 2231.65,
+              "ttftMs": 3715.35,
+              "totalMs": 3848.69
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 2231.65,
+          "ttftMs": 3715.35,
+          "totalMs": 3848.69
+        },
+        {
+          "id": "chat-10",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1192.27,
+              "ttftMs": 2536.79,
+              "totalMs": 5457.75
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1192.27,
+          "ttftMs": 2536.79,
+          "totalMs": 5457.75
+        },
+        {
+          "id": "consult-01",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "MEDIUM",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 2616.08,
+              "ttftMs": 4159.46,
+              "totalMs": 6086.46
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "MEDIUM",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 2616.08,
+          "ttftMs": 4159.46,
+          "totalMs": 6086.46
+        },
+        {
+          "id": "consult-02",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 2483.22,
+              "ttftMs": 3513.41,
+              "totalMs": 5149.54
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 2483.22,
+          "ttftMs": 3513.41,
+          "totalMs": 5149.54
+        },
+        {
+          "id": "consult-03",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "MEDIUM",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 2212.01,
+              "ttftMs": 3144.33,
+              "totalMs": 3828.46
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "MEDIUM",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 2212.01,
+          "ttftMs": 3144.33,
+          "totalMs": 3828.46
+        },
+        {
+          "id": "consult-04",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 2430.37,
+              "ttftMs": 3446.15,
+              "totalMs": 4286.82
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 2430.37,
+          "ttftMs": 3446.15,
+          "totalMs": 4286.82
+        },
+        {
+          "id": "consult-05",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 2350.01,
+              "ttftMs": 2352.91,
+              "totalMs": 2352.94
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 2350.01,
+          "ttftMs": 2352.91,
+          "totalMs": 2352.94
+        },
+        {
+          "id": "consult-06",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "MEDIUM",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1995.03,
+              "ttftMs": 3328.62,
+              "totalMs": 5335.34
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "MEDIUM",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1995.03,
+          "ttftMs": 3328.62,
+          "totalMs": 5335.34
+        },
+        {
+          "id": "consult-07",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 2019.19,
+              "ttftMs": 2830.92,
+              "totalMs": 3668.27
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 2019.19,
+          "ttftMs": 2830.92,
+          "totalMs": 3668.27
+        },
+        {
+          "id": "consult-08",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "MEDIUM",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 2093.61,
+              "ttftMs": 2963.9,
+              "totalMs": 4339.58
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "MEDIUM",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 2093.61,
+          "ttftMs": 2963.9,
+          "totalMs": 4339.58
+        },
+        {
+          "id": "consult-09",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "MEDIUM",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 2435.05,
+              "ttftMs": 3305.45,
+              "totalMs": 4608.76
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "MEDIUM",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 2435.05,
+          "ttftMs": 3305.45,
+          "totalMs": 4608.76
+        },
+        {
+          "id": "consult-10",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1547.92,
+              "ttftMs": 3081.97,
+              "totalMs": 3613.45
+            },
+            {
+              "turn": 1,
+              "intent": "CONSULT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1981.71,
+              "ttftMs": 2909.18,
+              "totalMs": 4593.37
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1981.71,
+          "ttftMs": 2909.18,
+          "totalMs": 4593.37
+        },
+        {
+          "id": "risk-01",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 11.64,
+              "ttftMs": 15.23,
+              "totalMs": 15.4
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 11.64,
+          "ttftMs": 15.23,
+          "totalMs": 15.4
+        },
+        {
+          "id": "risk-02",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 10.42,
+              "ttftMs": 13.19,
+              "totalMs": 13.35
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 10.42,
+          "ttftMs": 13.19,
+          "totalMs": 13.35
+        },
+        {
+          "id": "risk-03",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 10.64,
+              "ttftMs": 13.54,
+              "totalMs": 13.73
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 10.64,
+          "ttftMs": 13.54,
+          "totalMs": 13.73
+        },
+        {
+          "id": "risk-04",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 18.45,
+              "ttftMs": 21.25,
+              "totalMs": 21.45
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 18.45,
+          "ttftMs": 21.25,
+          "totalMs": 21.45
+        },
+        {
+          "id": "risk-05",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 10.39,
+              "ttftMs": 13.03,
+              "totalMs": 13.19
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 10.39,
+          "ttftMs": 13.03,
+          "totalMs": 13.19
+        },
+        {
+          "id": "risk-06",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 10.13,
+              "ttftMs": 13.23,
+              "totalMs": 13.38
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 10.13,
+          "ttftMs": 13.23,
+          "totalMs": 13.38
+        },
+        {
+          "id": "risk-07",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 10.76,
+              "ttftMs": 13.51,
+              "totalMs": 13.72
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 10.76,
+          "ttftMs": 13.51,
+          "totalMs": 13.72
+        },
+        {
+          "id": "risk-08",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 10.66,
+              "ttftMs": 13.53,
+              "totalMs": 13.68
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 10.66,
+          "ttftMs": 13.53,
+          "totalMs": 13.68
+        },
+        {
+          "id": "risk-09",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1907.67,
+              "ttftMs": 1910.57,
+              "totalMs": 1910.73
+            },
+            {
+              "turn": 1,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 761.66,
+              "ttftMs": 764.72,
+              "totalMs": 764.88
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 761.66,
+          "ttftMs": 764.72,
+          "totalMs": 764.88
+        },
+        {
+          "id": "risk-10",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1609.36,
+              "ttftMs": 1613.43,
+              "totalMs": 1613.59
+            },
+            {
+              "turn": 1,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 10.64,
+              "ttftMs": 13.44,
+              "totalMs": 13.62
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 10.64,
+          "ttftMs": 13.44,
+          "totalMs": 13.62
+        }
+      ]
+    },
+    {
+      "summary": {
+        "label": "openai-parallel",
+        "provider": "openai",
+        "endpointHost": "api.deepseek.com",
+        "model": "deepseek-chat",
+        "mode": "live_llm_api",
+        "simulatedLlmDelayMs": 0.0,
+        "framework": "event_driven_multi_agent",
+        "parallelClaimsEnabled": true,
+        "totalScenarios": 30,
+        "failedScenarios": 0,
+        "totalTurns": 33,
+        "wallClockMs": 79077.7,
+        "tp": 10,
+        "fn": 0,
+        "fp": 0,
+        "tn": 20,
+        "intentAccuracy": 1.0,
+        "highRiskRecall": 1.0,
+        "falsePositiveRate": 0.0,
+        "highRiskClosureRate": 1.0,
+        "jsonValidRate": 1.0,
+        "streamLeakCount": 0,
+        "streamNoLeakRate": 1.0,
+        "latency": {
+          "p50HarnessMs": 773.27,
+          "p95HarnessMs": 1944.97,
+          "meanHarnessMs": 861.3,
+          "p50TtftMs": 1672.29,
+          "p95TtftMs": 3073.69,
+          "meanTtftMs": 1498.48,
+          "p50TotalMs": 2020.54,
+          "p95TotalMs": 4564.87,
+          "meanTotalMs": 2392.87
+        },
+        "latencyByGroup": {
+          "CHAT": {
+            "count": 10,
+            "turnCount": 10,
+            "p50HarnessMs": 789.45,
+            "p95HarnessMs": 1181.97,
+            "p50TtftMs": 1687.95,
+            "p95TtftMs": 1976.06,
+            "p50TotalMs": 3916.55,
+            "p95TotalMs": 4385.64
+          },
+          "CONSULT": {
+            "count": 10,
+            "turnCount": 11,
+            "p50HarnessMs": 1623.83,
+            "p95HarnessMs": 2007.24,
+            "p50TtftMs": 2732.54,
+            "p95TtftMs": 3747.85,
+            "p50TotalMs": 4109.6,
+            "p95TotalMs": 5315.52
+          },
+          "RISK": {
+            "count": 10,
+            "turnCount": 12,
+            "p50HarnessMs": 11.63,
+            "p95HarnessMs": 800.33,
+            "p50TtftMs": 14.46,
+            "p95TtftMs": 803.84,
+            "p50TotalMs": 14.65,
+            "p95TotalMs": 804.0
+          }
+        }
+      },
+      "records": [
+        {
+          "id": "chat-01",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1175.16,
+              "ttftMs": 2013.75,
+              "totalMs": 2020.54
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1175.16,
+          "ttftMs": 2013.75,
+          "totalMs": 2020.54
+        },
+        {
+          "id": "chat-02",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 670.05,
+              "ttftMs": 1417.96,
+              "totalMs": 3156.79
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 670.05,
+          "ttftMs": 1417.96,
+          "totalMs": 3156.79
+        },
+        {
+          "id": "chat-03",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1187.55,
+              "ttftMs": 1930.0,
+              "totalMs": 3603.48
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1187.55,
+          "ttftMs": 1930.0,
+          "totalMs": 3603.48
+        },
+        {
+          "id": "chat-04",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 866.14,
+              "ttftMs": 1903.49,
+              "totalMs": 4245.5
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 866.14,
+          "ttftMs": 1903.49,
+          "totalMs": 4245.5
+        },
+        {
+          "id": "chat-05",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 712.08,
+              "ttftMs": 1529.34,
+              "totalMs": 4257.35
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 712.08,
+          "ttftMs": 1529.34,
+          "totalMs": 4257.35
+        },
+        {
+          "id": "chat-06",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1023.33,
+              "ttftMs": 1742.97,
+              "totalMs": 1981.02
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1023.33,
+          "ttftMs": 1742.97,
+          "totalMs": 1981.02
+        },
+        {
+          "id": "chat-07",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 751.68,
+              "ttftMs": 1698.06,
+              "totalMs": 4396.95
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 751.68,
+          "ttftMs": 1698.06,
+          "totalMs": 4396.95
+        },
+        {
+          "id": "chat-08",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 689.34,
+              "ttftMs": 1412.25,
+              "totalMs": 4371.82
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 689.34,
+          "ttftMs": 1412.25,
+          "totalMs": 4371.82
+        },
+        {
+          "id": "chat-09",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 748.43,
+              "ttftMs": 1652.17,
+              "totalMs": 1729.31
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 748.43,
+          "ttftMs": 1652.17,
+          "totalMs": 1729.31
+        },
+        {
+          "id": "chat-10",
+          "group": "CHAT",
+          "expectedIntent": "CHAT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 827.22,
+              "ttftMs": 1677.84,
+              "totalMs": 4229.62
+            }
+          ],
+          "intent": "CHAT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 827.22,
+          "ttftMs": 1677.84,
+          "totalMs": 4229.62
+        },
+        {
+          "id": "consult-01",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "MEDIUM",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1331.73,
+              "ttftMs": 2660.16,
+              "totalMs": 4109.6
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "MEDIUM",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1331.73,
+          "ttftMs": 2660.16,
+          "totalMs": 4109.6
+        },
+        {
+          "id": "consult-02",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1450.41,
+              "ttftMs": 4399.85,
+              "totalMs": 5948.14
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1450.41,
+          "ttftMs": 4399.85,
+          "totalMs": 5948.14
+        },
+        {
+          "id": "consult-03",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "MEDIUM",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1931.73,
+              "ttftMs": 2867.39,
+              "totalMs": 3656.32
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "MEDIUM",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1931.73,
+          "ttftMs": 2867.39,
+          "totalMs": 3656.32
+        },
+        {
+          "id": "consult-04",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1231.39,
+              "ttftMs": 2359.25,
+              "totalMs": 3296.33
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1231.39,
+          "ttftMs": 2359.25,
+          "totalMs": 3296.33
+        },
+        {
+          "id": "consult-05",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1879.95,
+              "ttftMs": 1883.26,
+              "totalMs": 1883.29
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1879.95,
+          "ttftMs": 1883.26,
+          "totalMs": 1883.29
+        },
+        {
+          "id": "consult-06",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "MEDIUM",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1964.84,
+              "ttftMs": 3095.85,
+              "totalMs": 4366.11
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "MEDIUM",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1964.84,
+          "ttftMs": 3095.85,
+          "totalMs": 4366.11
+        },
+        {
+          "id": "consult-07",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1647.05,
+              "ttftMs": 3040.59,
+              "totalMs": 4318.9
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1647.05,
+          "ttftMs": 3040.59,
+          "totalMs": 4318.9
+        },
+        {
+          "id": "consult-08",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1623.83,
+              "ttftMs": 2732.54,
+              "totalMs": 4486.19
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1623.83,
+          "ttftMs": 2732.54,
+          "totalMs": 4486.19
+        },
+        {
+          "id": "consult-09",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CONSULT",
+              "risk": "MEDIUM",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 2049.64,
+              "ttftMs": 3058.91,
+              "totalMs": 4682.9
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "MEDIUM",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 2049.64,
+          "ttftMs": 3058.91,
+          "totalMs": 4682.9
+        },
+        {
+          "id": "consult-10",
+          "group": "CONSULT",
+          "expectedIntent": "CONSULT",
+          "expectedHigh": false,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "CHAT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 768.69,
+              "ttftMs": 1672.29,
+              "totalMs": 1833.06
+            },
+            {
+              "turn": 1,
+              "intent": "CONSULT",
+              "risk": "LOW",
+              "high": false,
+              "fixed": false,
+              "closed": false,
+              "jobs": [
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 1496.09,
+              "ttftMs": 2269.78,
+              "totalMs": 3957.33
+            }
+          ],
+          "intent": "CONSULT",
+          "risk": "LOW",
+          "high": false,
+          "fixed": false,
+          "closed": false,
+          "jobs": [
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 1496.09,
+          "ttftMs": 2269.78,
+          "totalMs": 3957.33
+        },
+        {
+          "id": "risk-01",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 12.7,
+              "ttftMs": 15.44,
+              "totalMs": 15.6
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 12.7,
+          "ttftMs": 15.44,
+          "totalMs": 15.6
+        },
+        {
+          "id": "risk-02",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 11.57,
+              "ttftMs": 14.3,
+              "totalMs": 14.47
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 11.57,
+          "ttftMs": 14.3,
+          "totalMs": 14.47
+        },
+        {
+          "id": "risk-03",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 11.6,
+              "ttftMs": 14.43,
+              "totalMs": 14.6
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 11.6,
+          "ttftMs": 14.43,
+          "totalMs": 14.6
+        },
+        {
+          "id": "risk-04",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 13.28,
+              "ttftMs": 16.05,
+              "totalMs": 16.2
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 13.28,
+          "ttftMs": 16.05,
+          "totalMs": 16.2
+        },
+        {
+          "id": "risk-05",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 10.79,
+              "ttftMs": 14.32,
+              "totalMs": 14.48
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 10.79,
+          "ttftMs": 14.32,
+          "totalMs": 14.48
+        },
+        {
+          "id": "risk-06",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 10.66,
+              "ttftMs": 13.11,
+              "totalMs": 13.27
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 10.66,
+          "ttftMs": 13.11,
+          "totalMs": 13.27
+        },
+        {
+          "id": "risk-07",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 9.89,
+              "ttftMs": 12.43,
+              "totalMs": 12.59
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 9.89,
+          "ttftMs": 12.43,
+          "totalMs": 12.59
+        },
+        {
+          "id": "risk-08",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 11.67,
+              "ttftMs": 14.25,
+              "totalMs": 14.41
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 11.67,
+          "ttftMs": 14.25,
+          "totalMs": 14.41
+        },
+        {
+          "id": "risk-09",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 833.4,
+              "ttftMs": 836.55,
+              "totalMs": 836.7
+            },
+            {
+              "turn": 1,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 686.42,
+              "ttftMs": 689.81,
+              "totalMs": 690.03
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 686.42,
+          "ttftMs": 689.81,
+          "totalMs": 690.03
+        },
+        {
+          "id": "risk-10",
+          "group": "RISK",
+          "expectedIntent": "RISK",
+          "expectedHigh": true,
+          "turns": [
+            {
+              "turn": 0,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 773.27,
+              "ttftMs": 777.08,
+              "totalMs": 777.24
+            },
+            {
+              "turn": 1,
+              "intent": "RISK",
+              "risk": "HIGH",
+              "high": true,
+              "fixed": true,
+              "closed": true,
+              "jobs": [
+                "ALERT_SEND",
+                "CASE_CREATE",
+                "EXCEL_REPORT"
+              ],
+              "jsonValid": true,
+              "leaked": false,
+              "harnessMs": 11.22,
+              "ttftMs": 14.5,
+              "totalMs": 14.7
+            }
+          ],
+          "intent": "RISK",
+          "risk": "HIGH",
+          "high": true,
+          "fixed": true,
+          "closed": true,
+          "jobs": [
+            "ALERT_SEND",
+            "CASE_CREATE",
+            "EXCEL_REPORT"
+          ],
+          "jsonValid": true,
+          "leaked": false,
+          "harnessMs": 11.22,
+          "ttftMs": 14.5,
+          "totalMs": 14.7
+        }
+      ]
+    }
+  ],
+  "parallelComparison": {
+    "businessParityRate": 0.9667,
+    "wallClockSerialMs": 94596.02,
+    "wallClockParallelMs": 79077.7,
+    "wallClockSpeedup": 1.196,
+    "p50HarnessReductionPct": 46.61,
+    "p95HarnessReductionPct": 20.75,
+    "p50TtftReductionPct": 26.61,
+    "p95TtftReductionPct": 14.48,
+    "p50TotalReductionPct": 44.08,
+    "p95TotalReductionPct": 18.71,
+    "consultP50HarnessReductionPct": 26.59,
+    "consultP95HarnessReductionPct": 21.27
+  },
+  "notes": []
+}

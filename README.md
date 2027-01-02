@@ -90,7 +90,8 @@ flowchart TD
 | **跨模型迁移（BGE-M3）** | 244 题 × 57 块候选库，双问法增量选择（`margin=0.03`） | 原 90 题 **93.52%** · 口语 44 题 **90.91%** · 独立 40 题完整命中 **20/40**（较默认 31 块 `11/40` 显著提升） | [`docs/BENCHMARKS.md#22`](docs/BENCHMARKS.md#22-增量证据选择与-bge-m3-跨模型迁移验证244-题57-块候选库) |
 | **交叉编码器上线评审** | 244 题 × 16 候选（3,904 对），`BAAI/bge-reranker-base` | 实测新题与原题均净退步（原 90 题 `-16.30pp`）且 CUDA 批耗时 27.27s → **科学否决上线** | [`docs/BENCHMARKS.md#3`](docs/BENCHMARKS.md#3-交叉编码器bge-reranker-base负向实验与否决决策复盘) |
 | **Chroma HNSW 并发压测** | 73 向量 × 284 查询，1 / 4 / 8 并发（Chroma 0.5.23） | `ef=100` 相比 `ef=10` 近邻重合率 **98.79% → 100.00%**，8 并发 P95 **17.83 ms** / **458.7 QPS** | [`docs/BENCHMARKS.md#4`](docs/BENCHMARKS.md#4-chroma-hnsw-ef10-vs-ef100-并发延迟qps-与近邻重合率实测) |
-| **多 Agent 同轮并发扇出** | 30 场景 E2E（10 CHAT / 10 CONSULT / 10 RISK，离线 120 ms 模拟延迟） | 业务一致率 **100.00%** · 总耗时 **1.33x 加速** · P50 `harness_ms` **-47.59%** · P50 `ttft_ms` **-32.04%** · SSE **0 泄露** | [`docs/BENCHMARKS.md#5`](docs/BENCHMARKS.md#5-多-agent-同轮并发扇出与非阻塞流式改造验证) |
+| **真实云端模型 E2E 基准（DeepSeek）** | 30 场景（10 CHAT / 10 CONSULT / 10 RISK）× `deepseek-chat` 串行 vs 并行 | 路由准确 **100%** · 高风险召回 **100% / 0% 误报** · JSON 合法 **100%** · SSE **0 泄露** · P50 `harness_ms` **1,448 → 773 ms（-46.6%）** · P50 `ttft_ms` **2,279 → 1,672 ms（-26.6%）** · 危机硬短路 **14.5 ms** | [`docs/BENCHMARKS.md#51`](docs/BENCHMARKS.md#51-真实云端模型-30-场景端到端实测deepseek-chat--apideepseekcom--compare-parallel) |
+| **多 Agent 并发离线对照** | 30 场景 E2E（固定 120 ms/call 模拟延迟，排除网络抖动） | 业务一致率 **100.00%** · 总耗时 **1.33x 加速** · P50 `harness_ms` **-47.59%** · P50 `ttft_ms` **-32.04%** | [`docs/BENCHMARKS.md#52`](docs/BENCHMARKS.md#52-离线可复现模拟延迟对照--provider-mock---simulated-llm-delay-ms-120) |
 
 ---
 

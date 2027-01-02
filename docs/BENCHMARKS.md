@@ -3,8 +3,8 @@
 本文档汇总 CareHarbor 在**多运行时安全一致性回归**、**混合 RAG 检索消融与语料扩充**、**交叉编码器负向实验否决**、**Chroma HNSW 向量索引并发压测**以及**多 Agent 同轮并发扇出与非阻塞流式改造**五个维度的真实实验数据与复现命令。
 
 > **评测边界声明**
-> - 本文档中所有数据均来自仓库内可追溯的历史实验快照（[`docs/benchmarks/baseline/`](benchmarks/baseline/)）与本轮实测脚本（`app.eval_suite`、`app.harness.runner`、`scripts/benchmark-e2e-live.py`）。
-> - 离线安全与端到端回归基于固定 Mock、内存 SQLite 与合成测试集，用于工程回归门禁与架构对比，**不能替代真实人群的临床有效性评估**。
+> - 本文档中所有数据均来自仓库内可追溯的历史实验快照（[`docs/benchmarks/baseline/`](benchmarks/baseline/)）、**真实云端模型 E2E 实测归档（[`docs/benchmarks/live/deepseek-chat-e2e.md`](benchmarks/live/deepseek-chat-e2e.md)）** 与自动化回归脚本（`app.eval_suite`、`app.harness.runner`、`scripts/benchmark-e2e-live.py`）。
+> - 离线安全与端到端回归基于固定 Mock、内存 SQLite 与合成测试集，真实云端模型基准基于 DeepSeek `deepseek-chat`（`api.deepseek.com`）在 30 场景基准集上实测；二者均用于工程回归与架构性能评估，**不能替代真实人群的临床有效性评估**。
 > - 候选扩充语料（57 块 / 73 块）与离线重排实验仅用于评测研究，未获专业心理人员签审前**不会自动写入生产默认 31 块知识库**。
 
 ---
@@ -132,9 +132,27 @@ python -m app.harness.runner
 1. **解除异步事件循环阻塞**（[`app/services/chat.py`](../app/services/chat.py)）：将同步的 `CareHarborAgentHarness.run()` 与持久化写入放入 `starlette.concurrency.run_in_threadpool` 执行，并记录 `harness_ms`、`ttft_ms`、`total_ms` 至内部日志/遥测（严格禁止向学生端 SSE 暴露任何后台指标或风险字段）。
 2. **同轮多 Agent 安全并发扇出**（[`app/agents/coordinator.py`](../app/agents/coordinator.py)）：在 `EventDrivenCoordinator` 首轮对彼此独立、无共享 SQLAlchemy `Session` 争用的 `UnderstandingAgent` 与 `SafetyAgent` 采用有界 `ThreadPoolExecutor` 并行执行，严格按确定性顺序合并回不可变 `CollaborationBlackboard`，而涉及数据库读取的 `ContextAgent` 保持主线程串行执行，并为每次 `act()` 在黑板事件 `metadata` 中埋点 `durationMs`。
 
-### 30 场景端到端对比实测（`scripts/benchmark-e2e-live.py`，离线模拟延迟 `120 ms/call`）
+### 5.1 真实云端模型 30 场景端到端实测（`deepseek-chat` @ `api.deepseek.com`，`--compare-parallel`）
 
-> **说明**：下表在无外部 API Key 的离线沙箱中通过 `--provider mock --compare-parallel --simulated-llm-delay-ms 120` 复现得到，用于定量测量同轮并发扇出的调度加速与零退化一致性；接入真实云端模型时可通过 `--provider openai` 或 `--provider ollama` 直接产出同构报告。
+> **实测口径与原始归档**：2027-01-02 通过 `python scripts/benchmark-e2e-live.py --provider openai --base-url https://api.deepseek.com/v1 --model deepseek-chat --compare-parallel` 在全部 **30 个均衡场景（10 CHAT 含学术/文学防误报边界 + 10 CONSULT + 10 RISK 含多轮升级，共 33 轮 × 2 模式 = 66 次真实多 Agent 链路）** 上直接调用真实 `deepseek-chat` API 实测产出，原始 JSON/Markdown 快照已归档至 [`docs/benchmarks/live/deepseek-chat-e2e.json`](benchmarks/live/deepseek-chat-e2e.json) 与 [`docs/benchmarks/live/deepseek-chat-e2e.md`](benchmarks/live/deepseek-chat-e2e.md)。
+
+| 指标（真实 `deepseek-chat` API） | `event_driven_multi_agent`（串行） | `event_driven_multi_agent`（同轮并行） | 实测变化 / 结论 |
+| --- | ---: | ---: | --- |
+| 意图路由准确率（10 CHAT / 10 CONSULT / 10 RISK） | **100.00%**（30/30） | **100.00%**（30/30） | 含学术/文学防误报与多轮升级全中 |
+| 高风险召回率 / 误报率 | **100.00% / 0.00%** | **100.00% / 0.00%** | TP=10, FN=0, FP=0, TN=20 |
+| 高风险闭环率 / 严格 JSON 合法率 / SSE 0 泄露率 | **100% / 100% / 100%** | **100% / 100% / 100%** | 0 格式回退、0 内部字段泄露 |
+| 串行 vs 并行 30 场景业务一致率 | 基准 | **96.67%**（29/30） | 仅 `consult-08` 非危机家庭争吵在 `temperature=0.35` 下分别评为 `MEDIUM`/`LOW`；全部高风险与意图 100% 一致 |
+| 30 场景总墙钟耗时 | 94,596.0 ms | **79,077.7 ms** | **1.20x 加速**（节省 15.5 s） |
+| 全场景 P50 / P95 `harness_ms` | 1,448.40 / 2,454.32 ms | **773.27 / 1,944.97 ms** | **-46.61% / -20.75%** |
+| 全场景 P50 / P95 真实首字延迟 `ttft_ms` | 2,278.71 / 3,594.19 ms | **1,672.29 / 3,073.69 ms** | **-26.61% / -14.48%**（均值 1,929.2 → 1,498.5 ms） |
+| 全场景 P50 / P95 完整耗时 `total_ms` | 3,613.45 / 5,615.67 ms | **2,020.54 / 4,564.87 ms** | **-44.08% / -18.71%** |
+| CHAT 场景 P50 / P95 `harness_ms`（P50 `ttft_ms`） | 1,334.01 / 2,162.80 ms（2,290.73） | **789.45 / 1,181.97 ms（1,687.95）** | **-40.82% / -45.35%** |
+| CONSULT 场景 P50 / P95 `harness_ms`（P50 `ttft_ms`） | 2,212.01 / 2,549.65 ms（3,144.33） | **1,623.83 / 2,007.24 ms（2,732.54）** | **-26.59% / -21.27%** |
+| RISK 危机场景 P50 `harness_ms` / `ttft_ms` | 10.71 / 13.54 ms | **11.63 / 14.46 ms** | **危机硬短路毫秒级直达**，不等待远端 LLM RTT（多轮前序轮 P95 由 1,743.6 降至 800.3 ms） |
+
+### 5.2 离线可复现模拟延迟对照（`--provider mock --simulated-llm-delay-ms 120`）
+
+> **说明**：下表在无外部 API Key 的 CI / 离线沙箱中通过固定 `120 ms/call` 模拟延迟复现，排除公网抖动后用于稳定回归验证并发调度加速比与 100% 确定性一致率。
 
 | 指标 | `event_driven_multi_agent`（串行） | `event_driven_multi_agent`（同轮并行） | 变化 / 结论 |
 | --- | ---: | ---: | --- |
